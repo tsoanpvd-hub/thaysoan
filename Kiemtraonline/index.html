@@ -214,8 +214,12 @@ tr.hl td{background:var(--blue-soft)}
   .examhead{padding:8px 10px}
 }
 .two+.card,.card+.two,.two+.two{margin-top:16px}
+.mprev{margin:4px 0 0;padding:4px 8px;background:var(--bg2,#f4f6fa);border-radius:6px;font-size:15px}
+
+.dt{border-collapse:collapse;margin:8px 0;font-family:var(--f-ui)}.dt th,.dt td{border:1px solid #9aa4b5;padding:4px 12px;text-align:center}.dt th{background:#eef1f6;font-weight:600}
 
 </style>
+<!--STK-BOOT-->
 <script src="config.js"></script>
 </head><body>
 <header class="top"><div class="wrap topin"><a class="brand" data-a="home" href="#" aria-label="Trang đầu"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="var(--blue)"/><path d="M9 11h16M9 17h16M9 23h9" stroke="var(--blue-ink)" stroke-width="2.4" stroke-linecap="round"/><path d="M21 23.5l2.4 2.4 4.2-5" stroke="var(--blue-ink)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Kiểm tra trực tuyến STK</b><small>Thầy soạn STK · Trường THPT Phạm Văn Đồng, Phước Hậu</small></span></a><nav id="nav" aria-label="Menu"></nav></div></header>
@@ -614,7 +618,20 @@ const Api = (() => {
   let tk = '', skew = 0;
   try { tk = sessionStorage.getItem('stk-tk') || ''; } catch (e) { tk = ''; }
   const url = () => { const u = String((window.STK_CONFIG || {}).scriptUrl || '').trim(); return /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/.test(u) ? u : ''; };
+  const gsr = () => (typeof google !== 'undefined' && google.script && google.script.run) ? google.script.run : null;
   async function raw(body, tries) {
+    const g = gsr();
+    if (g) { /* chạy trong Google Apps Script: gọi trực tiếp, không cần địa chỉ */
+      for (let i = 0; i < (tries || 2); i++) {
+        try {
+          return await new Promise((res, rej) => {
+            const to = setTimeout(() => rej(new Error('timeout')), 90000);
+            g.withSuccessHandler(r => { clearTimeout(to); try { res(JSON.parse(r)); } catch (e) { rej(e); } }).withFailureHandler(e => { clearTimeout(to); rej(e); }).rpc(JSON.stringify(body));
+          });
+        } catch (e) { if (i + 1 < (tries || 2)) await new Promise(res => setTimeout(res, 700)); }
+      }
+      throw new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.');
+    }
     const u = url(); if (!u) throw new Error('Chưa cấu hình máy chủ. Hãy dán địa chỉ máy chủ vào tệp config.js (xem hướng dẫn cài đặt).');
     for (let i = 0; i < (tries || 2); i++) {
       const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 70000);
@@ -636,7 +653,7 @@ const Api = (() => {
   }
   const pub = (a, o) => call(Object.assign({ a }, o || {}), { pub: true, tries: (o && o.__tries) || 2 });
   return {
-    configured: () => !!url(), now: () => Date.now() + skew, hasToken: () => !!tk, pub, call,
+    configured: () => !!gsr() || !!url(), now: () => Date.now() + skew, hasToken: () => !!tk, pub, call,
     async login(pw) { const r = await call({ a: 'login', pw }, { pub: true }); tk = r.tk; try { sessionStorage.setItem('stk-tk', tk); } catch (e) { /* bỏ qua */ } return r; },
     logout() { tk = ''; try { sessionStorage.removeItem('stk-tk'); } catch (e) { /* bỏ qua */ } },
     async chpw(pw) { const r = await call({ a: 'chpw', pw }); tk = r.tk; try { sessionStorage.setItem('stk-tk', tk); } catch (e) { /* bỏ qua */ } }
@@ -664,13 +681,151 @@ const Data = (() => {
   return { init: async () => { }, get, set, del, list, exportDocs, importDocs, mode: () => 'remote', canEdit: () => Api.hasToken(), hasStore: () => true };
 })();
 
+/* ===== math.js: công thức Word (OMML) -> LaTeX, và hiển thị công thức bằng KaTeX ===== */
+const MS = '', ME = ''; /* dấu bao công thức khi đọc Word, nodeInfo đổi thành \( \) */
+const NS_M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+const NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const TEXMAP = {
+  'α': '\\alpha ', 'β': '\\beta ', 'γ': '\\gamma ', 'δ': '\\delta ', 'ε': '\\varepsilon ', 'ϵ': '\\epsilon ', 'ζ': '\\zeta ', 'η': '\\eta ', 'θ': '\\theta ', 'ϑ': '\\vartheta ', 'ι': '\\iota ', 'κ': '\\kappa ', 'λ': '\\lambda ', 'μ': '\\mu ', 'ν': '\\nu ', 'ξ': '\\xi ', 'π': '\\pi ', 'ρ': '\\rho ', 'σ': '\\sigma ', 'ς': '\\varsigma ', 'τ': '\\tau ', 'υ': '\\upsilon ', 'φ': '\\varphi ', 'ϕ': '\\phi ', 'χ': '\\chi ', 'ψ': '\\psi ', 'ω': '\\omega ',
+  'Γ': '\\Gamma ', 'Δ': '\\Delta ', 'Θ': '\\Theta ', 'Λ': '\\Lambda ', 'Ξ': '\\Xi ', 'Π': '\\Pi ', 'Σ': '\\Sigma ', 'Φ': '\\Phi ', 'Ψ': '\\Psi ', 'Ω': '\\Omega ',
+  '−': '-', '–': '-', '×': '\\times ', '÷': '\\div ', '·': '\\cdot ', '⋅': '\\cdot ', '∙': '\\cdot ', '±': '\\pm ', '∓': '\\mp ', '≤': '\\le ', '≥': '\\ge ', '⩽': '\\le ', '⩾': '\\ge ', '≠': '\\ne ', '≈': '\\approx ', '≃': '\\simeq ', '≡': '\\equiv ', '∼': '\\sim ', '∝': '\\propto ', '∞': '\\infty ', '∂': '\\partial ', '∇': '\\nabla ', '∆': '\\Delta ',
+  '→': '\\to ', '←': '\\leftarrow ', '↔': '\\leftrightarrow ', '⇒': '\\Rightarrow ', '⇔': '\\Leftrightarrow ', '⇐': '\\Leftarrow ', '↑': '\\uparrow ', '↓': '\\downarrow ',
+  '∈': '\\in ', '∉': '\\notin ', '⊂': '\\subset ', '⊃': '\\supset ', '⊆': '\\subseteq ', '⊇': '\\supseteq ', '∪': '\\cup ', '∩': '\\cap ', '∅': '\\emptyset ', '∀': '\\forall ', '∃': '\\exists ',
+  '°': '^{\\circ}', '′': "'", '″': "''", '∠': '\\angle ', '⊥': '\\perp ', '∥': '\\parallel ', '△': '\\triangle ', '…': '\\ldots ', '⋯': '\\cdots ', 'ℓ': '\\ell ', 'ℏ': '\\hbar ', '∑': '\\sum ', '∏': '\\prod ', '∫': '\\int ', '∬': '\\iint ', '∭': '\\iiint ', '∮': '\\oint ', '√': '\\surd ', '⃗': '', ' ': '\\ ', ' ': '\\,', ' ': '\\ ',
+  '%': '\\%', '#': '\\#', '&': '\\&', '_': '\\_', '$': '\\$', '{': '\\{', '}': '\\}', '~': '\\sim ', '^': '\\^{}', '\\': '\\backslash '
+};
+const TEXFN = ['sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh', 'log', 'ln', 'lg', 'exp', 'lim', 'max', 'min', 'det', 'deg', 'gcd', 'ker', 'sup', 'inf', 'arg', 'dim', 'mod'];
+const TEXDELIM = { '(': '(', ')': ')', '[': '[', ']': ']', '{': '\\{', '}': '\\}', '|': '|', '‖': '\\|', '⟨': '\\langle ', '⟩': '\\rangle ', '〈': '\\langle ', '〉': '\\rangle ', '⌊': '\\lfloor ', '⌋': '\\rfloor ', '⌈': '\\lceil ', '⌉': '\\rceil ', '': '.' };
+const TEXACC = { '̂': 'hat', '̃': 'tilde', '̄': 'bar', '̅': 'overline', '̇': 'dot', '̈': 'ddot', '⃗': 'vec', '→': 'vec', '˙': 'dot', '́': 'acute', '̀': 'grave', '̌': 'check', '̆': 'breve', '^': 'hat', '~': 'tilde', '¯': 'bar' };
+function mkids(n, ln) { return [...n.childNodes].filter(c => c.nodeType === 1 && c.namespaceURI === NS_M && (!ln || c.localName === ln)); }
+function m1(n, ln) { return mkids(n, ln)[0] || null; }
+function mattr(n, ln, att) { const p = n && m1(n, ln); return p ? (p.getAttributeNS(NS_M, 'val') || p.getAttribute('m:val')) : null; }
+function tex(n) { return n ? mkids(n).map(texNode).join('') : ''; }
+function texChars(s, plain) {
+  let o = '', word = '';
+  const flush = () => { if (word) { o += '\\mathrm{' + word + '}'; word = ''; } };
+  for (const ch of s) {
+    if (plain && /[A-Za-z]/.test(ch)) { word += ch; continue; }
+    flush(); o += (TEXMAP[ch] != null ? TEXMAP[ch] : ch);
+  }
+  flush(); return o;
+}
+function texNode(n) {
+  const ln = n.localName, e = () => tex(m1(n, 'e')), grp = x => '{' + (x || '') + '}';
+  switch (ln) {
+    case 'r': {
+      const t = mkids(n, 't').map(x => x.textContent).join('');
+      const nor = mattr(n, 'rPr', 'nor') === '1' || mattr(n, 'rPr', 'nor') === 'on' || (m1(n, 'rPr') && m1(m1(n, 'rPr'), 'nor'));
+      const sty = (m1(n, 'rPr') && mattr(m1(n, 'rPr'), 'sty'));
+      if (nor) return '\\text{' + t.replace(/[\\{}$%&#_^~]/g, c => '\\' + c) + '}';
+      if (sty === 'p') return texChars(t, true);
+      return texChars(t, false);
+    }
+    case 'f': {
+      const type = mattr(n, 'fPr', 'type'), a = tex(m1(n, 'num')), b = tex(m1(n, 'den'));
+      if (type === 'lin') return grp(a) + '/' + grp(b);
+      if (type === 'noBar') return '\\binom' + grp(a) + grp(b);
+      return '\\frac' + grp(a) + grp(b);
+    }
+    case 'sSup': return grp(e()) + '^' + grp(tex(m1(n, 'sup')));
+    case 'sSub': return grp(e()) + '_' + grp(tex(m1(n, 'sub')));
+    case 'sSubSup': return grp(e()) + '_' + grp(tex(m1(n, 'sub'))) + '^' + grp(tex(m1(n, 'sup')));
+    case 'sPre': return '{}_' + grp(tex(m1(n, 'sub'))) + '^' + grp(tex(m1(n, 'sup'))) + e();
+    case 'rad': { const deg = tex(m1(n, 'deg')).trim(); return '\\sqrt' + (deg && mattr(n, 'radPr', 'degHide') !== '1' ? '[' + deg + ']' : '') + grp(e()); }
+    case 'd': {
+      let b = mattr(n, 'dPr', 'begChr'), c = mattr(n, 'dPr', 'endChr'), s = mattr(n, 'dPr', 'sepChr');
+      const dp = m1(n, 'dPr'); const has = k => dp && m1(dp, k);
+      b = has('begChr') ? (b == null ? '' : b) : '('; c = has('endChr') ? (c == null ? '' : c) : ')'; s = has('sepChr') ? (s == null ? '' : s) : '|';
+      const L = TEXDELIM[b] != null ? TEXDELIM[b] : b, R = TEXDELIM[c] != null ? TEXDELIM[c] : c;
+      return '\\left' + L + mkids(n, 'e').map(tex).join(s === '|' ? '\\middle|' : (TEXMAP[s] || s)) + '\\right' + R;
+    }
+    case 'nary': {
+      let ch = mattr(n, 'naryPr', 'chr'); const has = m1(n, 'naryPr') && m1(m1(n, 'naryPr'), 'chr'); if (!has) ch = '∫'; if (ch == null) ch = '';
+      const op = ch === '' ? '' : (TEXMAP[ch] || ch + ' ');
+      const sub = tex(m1(n, 'sub')), sup = tex(m1(n, 'sup')), hs = mattr(n, 'naryPr', 'subHide') === '1', hp = mattr(n, 'naryPr', 'supHide') === '1';
+      return op + (sub && !hs ? '_' + grp(sub) : '') + (sup && !hp ? '^' + grp(sup) : '') + ' ' + grp(e());
+    }
+    case 'func': {
+      const f = tex(m1(n, 'fName')).trim(), plain = f.replace(/\\mathrm\{([A-Za-z]+)\}/g, '$1').replace(/[{}\\ ]/g, '');
+      const name = TEXFN.includes(plain) ? '\\' + plain + ' ' : (f.includes('_') || f.includes('^') || f.includes('lim') ? f : '\\mathrm' + grp(plain || f));
+      return name + ' ' + e();
+    }
+    case 'acc': { const ch = mattr(n, 'accPr', 'chr'); const has = m1(n, 'accPr') && m1(m1(n, 'accPr'), 'chr'); const k = TEXACC[has ? (ch || '') : '̂'] || 'hat'; return '\\' + k + grp(e()); }
+    case 'bar': return (mattr(n, 'barPr', 'pos') === 'bot' ? '\\underline' : '\\overline') + grp(e());
+    case 'groupChr': { const pos = mattr(n, 'groupChrPr', 'pos'); return (pos === 'top' ? '\\overbrace' : '\\underbrace') + grp(e()); }
+    case 'limLow': { const b = e(), l = tex(m1(n, 'lim')); return /^\\?(lim|mathrm\{lim\})/.test(b.trim()) ? '\\lim_' + grp(l) : '\\underset' + grp(l) + grp(b); }
+    case 'limUpp': return '\\overset' + grp(tex(m1(n, 'lim'))) + grp(e());
+    case 'eqArr': return '\\begin{aligned}' + mkids(n, 'e').map(tex).join('\\\\') + '\\end{aligned}';
+    case 'm': return '\\begin{matrix}' + mkids(n, 'mr').map(r => mkids(r, 'e').map(tex).join('&')).join('\\\\') + '\\end{matrix}';
+    case 'box': case 'phant': case 'borderBox': return e();
+    case 'rPr': case 'ctrlPr': case 'fPr': case 'dPr': case 'naryPr': case 'accPr': case 'barPr': case 'radPr': case 'groupChrPr': case 'limLowPr': case 'limUppPr': case 'sSupPr': case 'sSubPr': case 'sSubSupPr': case 'eqArrPr': case 'mPr': case 'funcPr': case 'boxPr': case 'phantPr': case 'borderBoxPr': case 'sPrePr': return '';
+    default: return tex(n);
+  }
+}
+function ommlToTex(node) { return texNode(node).replace(/\s+/g, ' ').trim(); }
+
+/* Đọc tệp .docx: đổi công thức Word (OMML) thành chữ \( LaTeX \) để mammoth giữ lại; đếm công thức MathType nhúng (chưa đọc được). */
+async function prepDocx(buf) {
+  const info = { math: 0, ole: 0, buf };
+  let JSZ; try { JSZ = await lib('jszip'); } catch (e) { return info; }
+  let zip; try { zip = await JSZ.loadAsync(buf); } catch (e) { return info; }
+  const f = zip.file('word/document.xml'); if (!f) return info;
+  const xml = await f.async('string');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml'); if (doc.getElementsByTagName('parsererror').length) return info;
+  const paras = [...doc.getElementsByTagNameNS(NS_M, 'oMathPara')];
+  const maths = [...doc.getElementsByTagNameNS(NS_M, 'oMath')].filter(x => !paras.some(p => p.contains(x)));
+  const mkRun = txt => { const r = doc.createElementNS(NS_W, 'w:r'), t = doc.createElementNS(NS_W, 'w:t'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve'); t.textContent = txt; r.appendChild(t); return r; };
+  for (const p of paras) { const ms = [...p.getElementsByTagNameNS(NS_M, 'oMath')]; const tx = ms.map(ommlToTex).filter(Boolean).join(' '); if (tx) { p.parentNode.replaceChild(mkRun(MS + tx + ME), p); info.math++; } }
+  for (const m of maths) { const tx = ommlToTex(m); if (tx) { m.parentNode.replaceChild(mkRun(MS + tx + ME), m); info.math++; } }
+  info.ole = [...doc.getElementsByTagNameNS(NS_W, 'object')].filter(o => /OLEObject/.test(new XMLSerializer().serializeToString(o)) && /Equation|DSMT|MathType/i.test(new XMLSerializer().serializeToString(o))).length;
+  if (!info.math) return info;
+  zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+  info.buf = await zip.generateAsync({ type: 'arraybuffer' });
+  return info;
+}
+
+/* ---------- hiển thị: văn bản có \( ... \) thành HTML có công thức ---------- */
+function unesc(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); }
+function mh(text) {
+  const s = esc(text);
+  if (s.indexOf('\\(') < 0) return s;
+  if (!window.katex) ensureKatex();
+  return s.replace(/\\\(([\s\S]+?)\\\)/g, (all, g) => {
+    if (window.katex) { try { return window.katex.renderToString('\\displaystyle ' + unesc(g), { throwOnError: false, strict: false, output: 'html' }); } catch (e) { /* hiện chữ thô */ } }
+    return '<code>' + g + '</code>';
+  });
+}
+let _katexTried = false;
+function ensureKatex() {
+  if (window.katex || _katexTried) return; _katexTried = true;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = LIBS.katexcss; document.head.appendChild(l);
+  loadScript(LIBS.katex).then(() => { if (typeof render === 'function') { const y = window.scrollY; render(); window.scrollTo(0, y); } }).catch(() => { _katexTried = false; });
+}
+function cutTxt(t, n) { t = t || ''; return t.length > n && t.indexOf('\\(') < 0 && t.indexOf('\n|') < 0 ? t.slice(0, n) + '…' : t; }
+function mprev(t) { t = String(t || ''); return (t.indexOf('\\(') >= 0 || /^\s*\|.*\|\s*$/m.test(t)) ? '<div class="mprev"><span class="small muted">Xem trước:</span> ' + rich(t) + '</div>' : ''; }
+
+/* văn bản nhiều dòng: dòng dạng | a | b | thành bảng, còn lại giữ công thức */
+function rich(text) {
+  const lines = String(text == null ? '' : text).split('\n'), parts = []; let tbl = [];
+  const flush = () => { if (!tbl.length) return; parts.push({ h: '<div class="tw"><table class="dt">' + tbl.map((r, i) => '<tr>' + r.map(c => '<' + (i === 0 ? 'th' : 'td') + '>' + mh(c) + '</' + (i === 0 ? 'th' : 'td') + '>').join('') + '</tr>').join('') + '</table></div>', b: true }); tbl = []; };
+  for (const l of lines) {
+    if (/^\s*\|.*\|\s*$/.test(l)) tbl.push(l.trim().replace(/^\||\|$/g, '').split('|').map(s => s.trim()));
+    else { flush(); parts.push({ h: mh(l), b: false }); }
+  }
+  flush();
+  return parts.map((p, i) => p.h + (i < parts.length - 1 && !p.b && !parts[i + 1].b ? '\n' : '')).join('');
+}
+
 /* ===== files.js: đọc Word / PDF / ảnh / Excel, xử lý hình, tải tệp ===== */
 const LIBS = {
   mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js',
   pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
   pdfw: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
-  tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
+  tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+  jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+  katex: 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js',
+  katexcss: 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css'
 };
 const _lib = {};
 function loadScript(url) {
@@ -690,6 +845,7 @@ function lib(name) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfw;
         return window.pdfjsLib;
       }
+      if (name === 'jszip') { await loadScript(LIBS.jszip); return window.JSZip; }
       if (name === 'tess') { await loadScript(LIBS.tess); return window.Tesseract; }
       throw new Error('lib?');
     })();
@@ -742,12 +898,16 @@ async function cropPx(im, x0, y0, x1, y1) {
 
 /* ---------- Word ---------- */
 function nodeInfo(el) {
-  let t = ''; const imgs = [], flags = [];
+  let t = ''; const imgs = [], flags = []; let inMath = false;
   (function walk(n, fu, fb, sup, sub) {
     for (const c of n.childNodes) {
       if (c.nodeType === 3) {
         let s = c.nodeValue; if (sup) s = toSup(s); else if (sub) s = toSub(s);
-        t += s; for (const ch of s.replace(/\s/g, '')) flags.push({ u: fu, b: fb, ch });
+        for (const ch of s) {
+          if (ch === MS) { inMath = true; t += '\\('; continue; }
+          if (ch === ME) { inMath = false; t += '\\)'; continue; }
+          t += ch; if (!inMath && !/\s/.test(ch)) flags.push({ u: fu, b: fb, ch });
+        }
       } else if (c.nodeType === 1) {
         const tg = c.tagName;
         if (tg === 'IMG') imgs.push(c.getAttribute('src'));
@@ -763,17 +923,45 @@ function nodeInfo(el) {
   }
   return { t, imgs, m };
 }
+function isOptTable(t) {
+  const cells = [...t.querySelectorAll('td,th')].filter(c => c.closest('table') === t);
+  return cells.filter(c => /^\s*[A-Da-d]\s*[.)]/.test(c.textContent)).length >= 2;
+}
+function tableRows(t) {
+  const rows = [], imgs = [];
+  [...t.querySelectorAll('tr')].filter(r => r.closest('table') === t).forEach(r => {
+    const cells = [...r.children].filter(c => /^(TD|TH)$/.test(c.tagName)), arr = [];
+    cells.forEach(c => {
+      const ps = [...c.querySelectorAll('p,li')].filter(e => !e.querySelector('p,li')), parts = [];
+      (ps.length ? ps : [c]).forEach(p => { const i = nodeInfo(p); const s = i.t.replace(/\s+/g, ' ').trim(); if (s) parts.push(s); imgs.push(...i.imgs); });
+      arr.push(parts.join(' ').replace(/\|/g, '¦'));
+      for (let k = 1; k < (parseInt(c.getAttribute('colspan'), 10) || 1); k++) arr.push('');
+    });
+    if (arr.some(x => x)) rows.push('| ' + arr.join(' | ') + ' |');
+  });
+  return { rows, imgs };
+}
 async function docxLines(file, onProg) {
   const mammoth = await lib('mammoth');
   onProg && onProg('Đang đọc tệp Word…');
-  const r = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() }, {
+  const prep = await prepDocx(await file.arrayBuffer());
+  const r = await mammoth.convertToHtml({ arrayBuffer: prep.buf }, {
     styleMap: ['u => u'],
     convertImage: mammoth.images.imgElement(img => img.read('base64').then(b => ({ src: 'data:' + img.contentType + ';base64,' + b })))
   });
   const doc = new DOMParser().parseFromString('<body>' + r.value + '</body>', 'text/html');
-  const blocks = [...doc.body.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')].filter(e => !e.querySelector('p,li,h1,h2,h3,h4,h5,h6'));
+  const dataT = t => !t.parentElement.closest('table') && !isOptTable(t);
+  const blocks = [...doc.body.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,table')].filter(e => e.tagName === 'TABLE' ? dataT(e) : (!e.querySelector('p,li,h1,h2,h3,h4,h5,h6') && !(e.closest('table') && [...doc.body.querySelectorAll('table')].some(t => dataT(t) && t.contains(e)))));
   const lines = []; let bad = 0, nimg = 0;
+  let ntab = 0;
   for (const el of blocks) {
+    if (el.tagName === 'TABLE') {
+      const tr = tableRows(el); if (!tr.rows.length && !tr.imgs.length) continue; ntab++;
+      const timgs = []; for (const s of tr.imgs) { const u = await shrinkToBytes(s, 95000); if (u) timgs.push(u); else bad++; }
+      tr.rows.forEach((row, k) => lines.push({ t: row, i: k === tr.rows.length - 1 ? timgs : [], m: '' }));
+      if (!tr.rows.length) lines.push({ t: '', i: timgs, m: '' });
+      continue;
+    }
     const info = nodeInfo(el), imgs = [];
     for (const s of info.imgs) {
       nimg++; onProg && onProg('Đang xử lý hình ' + nimg + '…');
@@ -782,7 +970,7 @@ async function docxLines(file, onProg) {
     }
     lines.push({ t: info.t, i: imgs, m: info.m });
   }
-  return { lines, bad };
+  return { lines, bad, math: prep.math, ole: prep.ole, ntab };
 }
 
 /* ---------- PDF ---------- */
@@ -1039,8 +1227,12 @@ async function reloadBasic() {
   A.classes = (await Data.list('classes')).map(c => Object.assign({ students: [] }, c));
   A.exams = await Data.list('exams');
 }
-function baseLink() { return location.origin + location.pathname; }
-function linkFor(kind, code, code2) { return baseLink() + '#' + kind + '-' + code + (code2 ? '-' + code2 : ''); }
+function baseLink() { return (window.STK_BOOT && STK_BOOT.base) || (location.origin + location.pathname); }
+function linkFor(kind, code, code2) {
+  if (window.STK_BOOT && STK_BOOT.base) return STK_BOOT.base + '?' + (kind === 'de' ? 'de=' + code + (code2 ? '&lop=' + code2 : '') : 'lop=' + code);
+  return baseLink() + '#' + kind + '-' + code + (code2 ? '-' + code2 : '');
+}
+function cleanUrl() { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* bỏ qua */ } }
 function examState(e) {
   const t = Api.now();
   if (!e.open) return 'off';
@@ -1078,9 +1270,9 @@ function go(role) { stopTimer(); A.role = role; window.scrollTo(0, 0); render();
 ACT['home'] = () => {
   if (A.D || (A.stu && A.stu.step === 'taking')) {
     const taking = A.stu && A.stu.step === 'taking';
-    return ask(taking ? 'Rời khỏi bài đang làm? Bài chưa được nộp (đáp án đã chọn vẫn được giữ trên máy này).' : 'Rời khỏi trang soạn đề? Các thay đổi chưa lưu sẽ mất.', 'Rời đi', () => { A.D = null; A.stu = null; A.role = null; A.authed = false; history.replaceState(null, '', location.pathname + location.search); go(null); }, true);
+    return ask(taking ? 'Rời khỏi bài đang làm? Bài chưa được nộp (đáp án đã chọn vẫn được giữ trên máy này).' : 'Rời khỏi trang soạn đề? Các thay đổi chưa lưu sẽ mất.', 'Rời đi', () => { A.D = null; A.stu = null; A.role = null; A.authed = false; cleanUrl(); go(null); }, true);
   }
-  A.stu = null; A.authed = false; history.replaceState(null, '', location.pathname + location.search); go(null);
+  A.stu = null; A.authed = false; cleanUrl(); go(null);
 };
 ACT['tab'] = el => { A.tab = el.dataset.t; window.scrollTo(0, 0); render(); if (A.tab === 'results' || A.tab === 'analysis') ensureRes(); };
 
@@ -1354,14 +1546,14 @@ function qEditor(sec, q, i, n) {
   let h = '<div class="qc" id="q-' + q.id + '"><header><b>Câu ' + (i + 1) + '</b>' + (sec !== 'p4' && !ok ? '<span class="pill warn">Thiếu đáp án</span>' : '') +
     '<select data-c="q-move" data-s="' + sec + '" data-q="' + i + '" aria-label="Chuyển sang phần khác">' + SECS.map(s => '<option value="' + s + '"' + (s === sec ? ' selected' : '') + '>Phần ' + SECT[s].roman + ' ' + SECT[s].short + '</option>').join('') + '</select>' +
     '<button class="btn sm" data-a="q-up" data-s="' + sec + '" data-q="' + i + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Đưa lên">↑</button><button class="btn sm" data-a="q-down" data-s="' + sec + '" data-q="' + i + '"' + (i === n - 1 ? ' disabled' : '') + ' aria-label="Đưa xuống">↓</button><button class="btn sm danger" data-a="q-del" data-s="' + sec + '" data-q="' + i + '">Xóa</button></header>' +
-    '<textarea rows="3" data-b="' + base + '.text" aria-label="Nội dung câu hỏi">' + esc(q.text) + '</textarea>' + thumbs(q.imgs, sec, i, 'q') +
+    '<textarea rows="3" data-b="' + base + '.text" aria-label="Nội dung câu hỏi">' + esc(q.text) + '</textarea>' + mprev(q.text) + thumbs(q.imgs, sec, i, 'q') +
     '<div class="row" style="margin-top:6px"><label class="btn sm">+ Thêm hình<input type="file" accept="image/*" hidden data-c="q-img" data-s="' + sec + '" data-q="' + i + '"></label></div>';
   if (sec === 'p1') {
-    h += '<div style="margin-top:8px">' + (q.opts || []).map((o, j) => '<div class="opt-edit"><b>' + LET[j] + '</b><div class="grow"><input type="text" data-b="' + base + '.opts.' + j + '.t" value="' + esc(o.t) + '" aria-label="Phương án ' + LET[j] + '">' + thumbs(o.i, sec, i, 'o', j) + '</div><label class="small" style="padding-top:9px;white-space:nowrap"><input type="radio" name="key-' + q.id + '" ' + (D.keys[q.id] === LET[j] ? 'checked ' : '') + 'data-c="key-p1" data-q="' + q.id + '" data-v="' + LET[j] + '"> Đúng</label></div>').join('') + '</div>';
+    h += '<div style="margin-top:8px">' + (q.opts || []).map((o, j) => '<div class="opt-edit"><b>' + LET[j] + '</b><div class="grow"><input type="text" data-b="' + base + '.opts.' + j + '.t" value="' + esc(o.t) + '" aria-label="Phương án ' + LET[j] + '">' + mprev(o.t) + thumbs(o.i, sec, i, 'o', j) + '</div><label class="small" style="padding-top:9px;white-space:nowrap"><input type="radio" name="key-' + q.id + '" ' + (D.keys[q.id] === LET[j] ? 'checked ' : '') + 'data-c="key-p1" data-q="' + q.id + '" data-v="' + LET[j] + '"> Đúng</label></div>').join('') + '</div>';
   } else if (sec === 'p2') {
     h += '<div style="margin-top:8px">' + (q.stmts || []).map((o, j) => {
       const v = Array.isArray(D.keys[q.id]) ? D.keys[q.id][j] : undefined;
-      return '<div class="opt-edit"><b>' + 'abcd'[j] + ')</b><div class="grow"><input type="text" data-b="' + base + '.stmts.' + j + '.t" value="' + esc(o.t) + '" aria-label="Ý ' + 'abcd'[j] + '">' + thumbs(o.i, sec, i, 's', j) + '</div><div class="keybtn"><button data-a="key-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="1" class="t' + (v === true ? ' on' : '') + '">Đúng</button><button data-a="key-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="0" class="f' + (v === false ? ' on' : '') + '">Sai</button></div></div>';
+      return '<div class="opt-edit"><b>' + 'abcd'[j] + ')</b><div class="grow"><input type="text" data-b="' + base + '.stmts.' + j + '.t" value="' + esc(o.t) + '" aria-label="Ý ' + 'abcd'[j] + '">' + mprev(o.t) + thumbs(o.i, sec, i, 's', j) + '</div><div class="keybtn"><button data-a="key-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="1" class="t' + (v === true ? ' on' : '') + '">Đúng</button><button data-a="key-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="0" class="f' + (v === false ? ' on' : '') + '">Sai</button></div></div>';
     }).join('') + '</div>';
   } else if (sec === 'p3') {
     h += '<label class="field" style="margin-top:8px"><span>Đáp án (nhiều đáp án chấp nhận được thì ngăn cách bằng dấu ;). Số thập phân dùng dấu phẩy, ví dụ 12,4</span><input type="text" data-b="keys.' + q.id + '" data-t="list" value="' + esc((D.keys[q.id] || []).join('; ')) + '" aria-label="Đáp án"></label>';
@@ -1454,6 +1646,7 @@ CHG['q-img'] = async el => {
 /* ----- nhập đề từ tệp ----- */
 function setStat(t) { A.ui.src = t; const e = $('#edstat'); if (e) e.innerHTML = t ? '<span class="spin"></span>' + esc(t) : ''; }
 function adoptParsed(r, label) {
+  SECS.forEach(s => (r.qs[s] || []).forEach(q => { (q.opts || []).concat(q.stmts || []).forEach(o => { if (o.i && o.i.length && /^[\s.;,]*$/.test(o.t || '')) o.t = ''; }); }));
   const D = A.D; D.qs = r.qs; D.keys = Object.assign({}, r.keys); D.exam.sc = autoScale(r.qs);
   const c = r.count, warns = [];
   const m = SECS.slice(0, 3).reduce((a, s) => a + r.qs[s].filter(q => !keyOK(s, q, D.keys)).length, 0);
@@ -1469,7 +1662,11 @@ ACT['ed-files'] = async (el, fl) => {
       const f = files[0], name = f.name.toLowerCase();
       if (/\.docx$/.test(name)) {
         const r = await docxLines(f, setStat); const p = parseExam(r.lines); adoptParsed(p);
-        if (r.bad) { A.ui.warns.push(r.bad + ' hình không xử lý được, hãy thêm lại bằng nút "+ Thêm hình".'); render(); }
+        if (r.math) A.ui.warns.push('Đã đọc ' + r.math + ' công thức Word. Công thức hiện dạng \\( … \\) trong ô nhập và được vẽ đúng khi học sinh làm bài; hãy xem phần "Xem trước" dưới mỗi ô để kiểm tra.');
+        if (r.ole) A.ui.warns.push('Có ' + r.ole + ' công thức MathType (đối tượng nhúng) app chưa đọc được. Trong Word, vào thẻ MathType chọn Convert Equations, chọn "MathType or Equation Editor equations" đổi sang "Office Math (OMML)" rồi lưu và tải lên lại; hoặc dán công thức dạng hình bằng nút "+ Thêm hình".');
+        if (r.ntab) A.ui.warns.push('Có ' + r.ntab + ' bảng số liệu trong đề. Bảng được ghi thành các dòng dạng | ô | ô | trong nội dung câu hỏi và hiện thành bảng dưới mục "Xem trước".');
+        if (r.bad) A.ui.warns.push(r.bad + ' hình không xử lý được (thường là công thức MathType dạng hình cũ), hãy thêm lại bằng nút "+ Thêm hình".');
+        if (r.bad || r.math || r.ole || r.ntab) render();
       } else if (/\.doc$/.test(name)) { throw new Error('Tệp .doc cũ chưa đọc được. Hãy mở bằng Word, chọn Lưu thành (Save as) định dạng .docx rồi tải lên lại.'); }
       else if (/\.pdf$/.test(name) || f.type === 'application/pdf') {
         const r = await pdfLines(f, setStat);
@@ -1678,12 +1875,12 @@ function qImgs(q) { const m = A.stu.data.imgs; return (q.imgs || []).map(id => m
 function oImgs(o) { const m = A.stu.data.imgs; return (o.i || []).map(id => m[id] ? '<img alt="Hình" src="' + esc(m[id]) + '">' : '').join(''); }
 function qHtml(sec, d) {
   const s = A.stu, q = d.q, a = s.a[q.id];
-  let h = '<div class="sq" id="sq-' + q.id + '"><div class="qt"><b>Câu ' + d.no + '.</b> ' + esc(q.text) + '</div>' + qImgs(q);
+  let h = '<div class="sq" id="sq-' + q.id + '"><div class="qt"><b>Câu ' + d.no + '.</b> ' + rich(q.text) + '</div>' + qImgs(q);
   if (sec === 'p1') {
     const short = d.opts.every(x => (x.o.t || '').length < 34 && !(x.o.i || []).length);
-    h += '<div class="opts' + (short ? ' cols' : '') + '">' + d.opts.map((x, k) => '<button class="opt' + (a === x.L ? ' sel' : '') + '" data-a="ans-opt" data-q="' + q.id + '" data-v="' + x.L + '"><span class="lt">' + LET[k] + '</span><span class="tx">' + esc(x.o.t) + oImgs(x.o) + '</span></button>').join('') + '</div>';
+    h += '<div class="opts' + (short ? ' cols' : '') + '">' + d.opts.map((x, k) => '<button class="opt' + (a === x.L ? ' sel' : '') + '" data-a="ans-opt" data-q="' + q.id + '" data-v="' + x.L + '"><span class="lt">' + LET[k] + '</span><span class="tx">' + mh(x.o.t) + oImgs(x.o) + '</span></button>').join('') + '</div>';
   } else if (sec === 'p2') {
-    h += '<div style="margin-top:8px">' + (q.stmts || []).map((x, j) => '<div class="tfrow"><div class="tx"><b>' + 'abcd'[j] + ')</b> ' + esc(x.t) + oImgs(x) + '</div><div class="keybtn" data-row="' + q.id + '-' + j + '"><button data-a="ans-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="1" class="' + (Array.isArray(a) && a[j] === true ? 'on' : '') + '">Đúng</button><button data-a="ans-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="0" class="' + (Array.isArray(a) && a[j] === false ? 'on' : '') + '">Sai</button></div></div>').join('') + '</div>';
+    h += '<div style="margin-top:8px">' + (q.stmts || []).map((x, j) => '<div class="tfrow"><div class="tx"><b>' + 'abcd'[j] + ')</b> ' + mh(x.t) + oImgs(x) + '</div><div class="keybtn" data-row="' + q.id + '-' + j + '"><button data-a="ans-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="1" class="' + (Array.isArray(a) && a[j] === true ? 'on' : '') + '">Đúng</button><button data-a="ans-tf" data-q="' + q.id + '" data-j="' + j + '" data-v="0" class="' + (Array.isArray(a) && a[j] === false ? 'on' : '') + '">Sai</button></div></div>').join('') + '</div>';
   } else if (sec === 'p3') {
     h += '<div style="margin-top:10px;max-width:360px"><input type="text" data-ci="ans-short" data-q="' + q.id + '" value="' + esc(a || '') + '" placeholder="Nhập đáp án, ví dụ 12,4" autocomplete="off" autocapitalize="off" aria-label="Đáp án câu ' + d.no + '"><p class="small" id="w-' + q.id + '" style="color:var(--red);margin-top:4px" hidden>Dùng dấu phẩy (,) để ngăn cách phần thập phân, ví dụ 12,4. Không dùng dấu chấm.</p></div>';
   } else {
@@ -1849,7 +2046,7 @@ function showDetail() {
     if (sec !== 'p4') {
       h += '<div class="tw"><table><thead><tr><th>Câu</th><th>Học sinh chọn</th><th>Đáp án đúng</th><th class="n">Điểm</th><th></th></tr></thead><tbody>' + arr.map((q, i) => { const r = g.q[q.id], t = ansText(sec, r, q); return '<tr class="' + (r.ok ? '' : '') + '"><td>' + (i + 1) + '</td><td>' + esc(t[0]) + '</td><td>' + esc(t[1]) + '</td><td class="n">' + fmt(r.pts) + ' / ' + fmt(r.max) + '</td><td>' + (r.nokey ? '<span class="pill warn">Chưa có đáp án</span>' : r.ok ? '<span class="ok-t">Đúng</span>' : (sec === 'p2' && r.pts > 0 ? '<span class="pill warn">Đúng một phần</span>' : '<span class="bad-t">Sai</span>')) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     } else {
-      h += arr.map((q, i) => { const r = g.q[q.id], im = D.imgs[q.id] || []; return '<div class="qc"><b>Câu ' + (i + 1) + '</b> <span class="muted small">' + esc((q.text || '').slice(0, 160)) + '</span><div style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere">' + (r.ans ? esc(r.ans) : '<span class="muted">(không có bài gõ)</span>') + '</div>' + (im.length ? '<div class="thumbs">' + im.map(u => '<div class="thumb"><img style="max-height:260px" alt="Ảnh bài làm" src="' + esc(u) + '"></div>').join('') + '</div>' : '') + '<div class="row" style="margin-top:10px"><label class="field" style="width:150px"><span>Điểm (tối đa ' + fmt(r.max) + ')</span><input type="text" inputmode="decimal" data-ci="grade-p4" data-q="' + q.id + '" data-max="' + r.max + '" value="' + (typeof (sub.m || {})[q.id] === 'number' ? sub.m[q.id] : '') + '"></label><span class="small muted" id="gs-' + q.id + '">' + (r.graded ? 'Đã chấm' : 'Chưa chấm') + '</span></div></div>'; }).join('');
+      h += arr.map((q, i) => { const r = g.q[q.id], im = D.imgs[q.id] || []; return '<div class="qc"><b>Câu ' + (i + 1) + '</b> <span class="muted small">' + rich(cutTxt(q.text, 160)) + '</span><div style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere">' + (r.ans ? esc(r.ans) : '<span class="muted">(không có bài gõ)</span>') + '</div>' + (im.length ? '<div class="thumbs">' + im.map(u => '<div class="thumb"><img style="max-height:260px" alt="Ảnh bài làm" src="' + esc(u) + '"></div>').join('') + '</div>' : '') + '<div class="row" style="margin-top:10px"><label class="field" style="width:150px"><span>Điểm (tối đa ' + fmt(r.max) + ')</span><input type="text" inputmode="decimal" data-ci="grade-p4" data-q="' + q.id + '" data-max="' + r.max + '" value="' + (typeof (sub.m || {})[q.id] === 'number' ? sub.m[q.id] : '') + '"></label><span class="small muted" id="gs-' + q.id + '">' + (r.graded ? 'Đã chấm' : 'Chưa chấm') + '</span></div></div>'; }).join('');
     }
   });
   h += '<div class="row" style="margin-top:16px;justify-content:space-between"><button class="btn danger sm" data-a="res-redo" data-s="' + row.id + '">Cho em làm lại</button><button class="btn" data-a="modal-close">Đóng</button></div>';
@@ -1924,12 +2121,15 @@ function anStudent(R, AN, rows) {
 
 /* ===== main.js: khởi động ===== */
 function routeHash() {
+  const B = window.STK_BOOT;
+  if (B && B.kind && A.ready && !A.bootDone) { A.bootDone = true; A.authed = false; openCode(String(B.code).toUpperCase(), B.kind === 'de' ? String(B.code2 || '').toUpperCase() : ''); return true; }
   const m = /^#(lop|de)-([A-Za-z0-9]{4,8})(?:-([A-Za-z0-9]{4,8}))?$/.exec(location.hash || '');
   if (!m || !A.ready) return false;
   A.authed = false; stopTimer(); openCode(m[2].toUpperCase(), m[3] ? m[3].toUpperCase() : ''); return true;
 }
 window.addEventListener('hashchange', () => { if (!(A.stu && A.stu.step === 'taking')) routeHash(); });
 (async function boot() {
+  ensureKatex();
   render();
   A.ready = true;
   if (!routeHash()) render();
