@@ -56,6 +56,7 @@ th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:left}th{posit
 <div class="ck"><input type="checkbox" id="q_tf" checked><span>Đảo thứ tự câu – Phần đúng/sai</span></div>
 <div class="ck"><input type="checkbox" id="q_sa" checked><span>Đảo thứ tự câu – Phần trả lời ngắn</span></div>
 <div class="ck"><input type="checkbox" id="o_mc" checked><span>Đảo phương án A, B, C, D</span></div>
+<div class="ck"><input type="checkbox" id="o_lay" checked><span>Tự căn chỉnh lại bố cục phương án A–D (1 dòng, 2 dòng hoặc mỗi dòng một phương án) và các ý a–d, bỏ dòng trống thừa giữa các phương án, cho đẹp và tiết kiệm giấy</span></div>
 <div class="ck"><input type="checkbox" id="o_tf" checked><span>Đảo các ý a), b), c), d) của câu đúng/sai</span></div>
 <div class="ck"><input type="checkbox" id="o_sp" checked><span>Không đảo phương án của câu có “cả A và B”, “tất cả đều đúng”… (giữ nguyên thứ tự cho an toàn)</span></div></div>
 
@@ -121,7 +122,9 @@ function splitOpts(q){
   const k=q.kind,labs=k==='mc'?'ABCD':'abcd',end=k==='mc'?'\\.':'\\)';
   const opts=[],layout=[],leads=[],shells=[];let e=0,bad=false;
   for(let i=q.first;i<=q.last;i++){
-    const p=q.blocks[i];shells.push(p);if(!isW(p,'p')||!RX[k].test(ptext(p))){bad=true;layout.push(0);leads.push('');continue}
+    const p=q.blocks[i];
+    if(isW(p,'p')&&ptext(p).trim()===''&&!['object','drawing','pict'].some(n=>p.getElementsByTagNameNS(W,n).length))continue;
+    shells.push(p);if(!isW(p,'p')||!RX[k].test(ptext(p))){bad=true;layout.push(0);leads.push('');continue}
     let cur=null,count=0,lead='';
     for(const a of runAtoms(p)){const tn=atomT(a);
       if(tn){let rest=tn.textContent;
@@ -133,7 +136,9 @@ function splitOpts(q){
         if(rest!==''&&(rest.trim()!==''||(cur&&cur.length))){if(cur){const c=a.cloneNode(true);setT(atomT(c),rest);cur.push(c)}else if(rest.trim()!=='')bad=true}}
       else if(cur)cur.push(a)}
     layout.push(count);leads.push(lead)}
-  opts.forEach(o=>{while(o.length){const l=o[o.length-1],t=atomT(l);if(atomTab(l)||(t&&t.textContent.trim()===''&&!ch(l).some(x=>!isW(x,'rPr')&&!isW(x,'t'))))o.pop();else break}});
+  const invis=a=>{if(!isW(a,'r'))return isW(a,'proofErr')||isW(a,'bookmarkStart')||isW(a,'bookmarkEnd');
+    const cs=ch(a).filter(x=>!isW(x,'rPr'));return cs.every(x=>isW(x,'tab')||isW(x,'br')||isW(x,'lastRenderedPageBreak')||isW(x,'cr')||(isW(x,'t')&&x.textContent.trim()===''))};
+  opts.forEach(o=>{while(o.length&&invis(o[o.length-1]))o.pop();const l=o[o.length-1],t=l&&atomT(l);if(t)setT(t,t.textContent.replace(/\s+$/,''))});
   if(opts.length<2||opts.some(o=>!o.length))bad=true;
   return{opts,layout,leads,shells,bad}}
 function analyzeDoc(doc){
@@ -175,6 +180,60 @@ function rebuild(doc,q,perm){
       opts[old].forEach((a,ai)=>{const n=a.cloneNode(true);
         if(ai===0){const t=atomT(n);if(t)setT(t,(j===0?leads[pi]:'')+L0[slot]+t.textContent.replace(/^\s*[A-Da-d]/,''))}
         p.appendChild(n)})}})}
+const MNS='http://schemas.openxmlformats.org/officeDocument/2006/math',VNS='urn:schemas-microsoft-com:vml',DNS='http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+function atomsW(atoms,cw){let w=0;
+  for(const a of atoms){w+=tNodes(a).reduce((x,t)=>x+t.textContent.length,0)*cw;
+    w+=L(a.getElementsByTagNameNS(MNS,'t')).reduce((x,t)=>x+t.textContent.length,0)*cw*.9;
+    const sh=L(a.getElementsByTagNameNS(VNS,'shape'));
+    if(isW(a,'r')&&ch(a).some(x=>isW(x,'object')||isW(x,'pict'))){let ww=0;sh.forEach(e=>{const m=/width:\s*([\d.]+)pt/.exec(e.getAttribute('style')||'');if(m)ww=Math.max(ww,+m[1]*20)});w+=ww||cw*8}
+    L(a.getElementsByTagNameNS(DNS,'extent')).forEach(e=>{w+=(+e.getAttribute('cx')||0)/635})}
+  return w}
+function pageUse(sect){let w=11906,l=1134,r=1134;
+  if(sect){const z=L(sect.getElementsByTagNameNS(W,'pgSz'))[0],m=L(sect.getElementsByTagNameNS(W,'pgMar'))[0];
+    if(z)w=+z.getAttributeNS(W,'w')||w;if(m){l=+m.getAttributeNS(W,'left')||l;r=+m.getAttributeNS(W,'right')||r}}
+  return w-l-r}
+function addKeepNext(p){if(!isW(p,'p'))return;let pr=ch(p).find(x=>isW(x,'pPr'));
+  if(!pr){pr=p.ownerDocument.createElementNS(W,'w:pPr');p.insertBefore(pr,p.firstChild)}
+  if(ch(pr).some(x=>isW(x,'keepNext')))return;const k=p.ownerDocument.createElementNS(W,'w:keepNext'),ps=ch(pr).find(x=>isW(x,'pStyle'));
+  if(ps)pr.insertBefore(k,ps.nextSibling);else pr.insertBefore(k,pr.firstChild)}
+const isBlankP=b=>isW(b,'p')&&ptext(b).trim()===''&&!['object','drawing','pict','sectPr'].some(n=>b.getElementsByTagNameNS(W,n).length)&&!L(b.getElementsByTagNameNS(W,'br')).some(x=>x.getAttributeNS(W,'type')==='page');
+function trimBlanks(q){while(q.first>1&&isBlankP(q.blocks[q.first-1])){q.blocks.splice(q.first-1,1);q.first--;q.last--}
+  while(q.blocks.length-1>q.last&&isBlankP(q.blocks[q.blocks.length-1]))q.blocks.pop()}
+function rebuildMC(doc,q,perm,use0,dsz){
+  trimBlanks(q);
+  const{opts,shells}=q.info,seq=perm.map(i=>opts[i]);let sz=0;
+  outer:for(const o of opts)for(const a of o){const e=a.getElementsByTagNameNS(W,'sz')[0];if(e){sz=+e.getAttributeNS(W,'val')||0;break outer}}
+  sz=sz||dsz||26;
+  const cw=sz*5.2,use=use0-284,mx=Math.max(...seq.map(o=>atomsW(o,cw)+3*cw));
+  const cols=mx<=use/4-1.5*cw?4:mx<=use/2-1.5*cw?2:1,rows=4/cols,cwid=Math.floor(use/cols);
+  const pr0=ch(shells[0]).find(x=>isW(x,'pPr')),spc=pr0&&ch(pr0).find(x=>isW(x,'spacing')),pst=pr0&&ch(pr0).find(x=>isW(x,'pStyle'));
+  const mk=(n,a,kids)=>{const e=doc.createElementNS(W,'w:'+n);for(const k in a)e.setAttributeNS(W,'w:'+k,String(a[k]));(kids||[]).forEach(c=>e.appendChild(c));return e};
+  const opt=(p,k)=>seq[k].forEach((a,ai)=>{const n=a.cloneNode(true);if(ai===0){const t=atomT(n);if(t)setT(t,'ABCD'[k]+t.textContent.replace(/^\s*[A-D]/,''))}p.appendChild(n)});
+  const ppr=(keep,ind)=>{const pr=mk('pPr',{});if(pst)pr.appendChild(pst.cloneNode(true));if(keep)pr.appendChild(mk('keepNext',{}));
+    pr.appendChild(spc?spc.cloneNode(true):mk('spacing',{after:0}));if(ind)pr.appendChild(mk('ind',{left:567,hanging:283}));pr.appendChild(mk('jc',{val:'left'}));return pr};
+  let np=[];
+  if(cols===1){for(let k=0;k<4;k++){const p=mk('p',{},[ppr(k<3,true)]);opt(p,k);np.push(p)}}
+  else{const none=n=>mk(n,{val:'nil'});
+    const tbl=mk('tbl',{},[mk('tblPr',{},[mk('tblW',{w:use,type:'dxa'}),mk('tblInd',{w:284,type:'dxa'}),mk('tblBorders',{},['top','left','bottom','right','insideH','insideV'].map(none)),mk('tblLayout',{type:'fixed'}),
+      mk('tblCellMar',{},[mk('top',{w:0,type:'dxa'}),mk('left',{w:0,type:'dxa'}),mk('bottom',{w:0,type:'dxa'}),mk('right',{w:100,type:'dxa'})])]),
+      mk('tblGrid',{},Array.from({length:cols},()=>mk('gridCol',{w:cwid})))]);
+    for(let r=0;r<rows;r++){const tr=mk('tr',{},[mk('trPr',{},[mk('cantSplit',{})])]);
+      for(let c=0;c<cols;c++){const p=mk('p',{},[ppr(r<rows-1,false)]);opt(p,r*cols+c);tr.appendChild(mk('tc',{},[mk('tcPr',{},[mk('tcW',{w:cwid,type:'dxa'})]),p]))}
+      tbl.appendChild(tr)}
+    np=[tbl]}
+  if(q.first>0)addKeepNext(q.blocks[q.first-1]);
+  q.blocks.splice(q.first,q.last-q.first+1,...np)}
+function rebuildTF(doc,q,perm){
+  trimBlanks(q);
+  const{opts,shells}=q.info,seq=perm.map(i=>opts[i]),n=seq.length;
+  const jc=seq.some(o=>o.some(a=>isW(a,'r')&&ch(a).some(x=>isW(x,'br')||isW(x,'tab'))))?'left':'both';
+  const pr0=ch(shells[0]).find(x=>isW(x,'pPr')),spc=pr0&&ch(pr0).find(x=>isW(x,'spacing')),pst=pr0&&ch(pr0).find(x=>isW(x,'pStyle'));
+  const mk=(t,a,kids)=>{const e=doc.createElementNS(W,'w:'+t);for(const k in a)e.setAttributeNS(W,'w:'+k,String(a[k]));(kids||[]).forEach(c=>e.appendChild(c));return e};
+  const np=seq.map((o,k)=>{const pr=mk('pPr',{});if(pst)pr.appendChild(pst.cloneNode(true));if(k<n-1)pr.appendChild(mk('keepNext',{}));
+    pr.appendChild(spc?spc.cloneNode(true):mk('spacing',{after:0}));pr.appendChild(mk('ind',{left:567,hanging:283}));pr.appendChild(mk('jc',{val:jc}));
+    const p=mk('p',{},[pr]);o.forEach((a,ai)=>{const c=a.cloneNode(true);if(ai===0){const t=atomT(c);if(t)setT(t,'abcd'[k]+t.textContent.replace(/^\s*[a-d]/,''))}p.appendChild(c)});return p});
+  if(q.first>0)addKeepNext(q.blocks[q.first-1]);
+  q.blocks.splice(q.first,q.last-q.first+1,...np)}
 function footerNodes(doc){
   for(const p of L(doc.getElementsByTagNameNS(W,'p'))){const nodes=[];let stop=false;
     walk(p,n=>{if(stop)return false;
@@ -192,7 +251,7 @@ function applyPlan(doc,A,plan,code,o){
     if(it.t==='s'){seq.push(...it.blocks);return}
     const gi=A.groups.findIndex(g=>g.part===it.part),g=A.groups[gi],j=pos[gi]=(pos[gi]||0);pos[gi]++;
     const q=g.qs[plan.qorder[gi][j]],perm=plan.opt[q.g];
-    if(perm&&q.info&&!q.noOpt)rebuild(doc,q,perm);
+    if(perm&&q.info&&!q.noOpt){if(o.relayout&&q.kind==='mc')rebuildMC(doc,q,perm,pageUse(A.sect),o.dsz);else if(o.relayout&&q.kind==='tf')rebuildTF(doc,q,perm);else rebuild(doc,q,perm)}
     renumber(q,g.qs[0].num+j);seq.push(...q.blocks)});
   ch(A.body).forEach(c=>A.body.removeChild(c));seq.forEach(b=>A.body.appendChild(b));if(A.sect)A.body.appendChild(A.sect)}
 function keyFor(A,plan,ans){
@@ -232,7 +291,8 @@ function pick(drop,inp,cb){drop.onclick=()=>inp.click();inp.onchange=()=>inp.fil
 
 async function loadDocx(buf,name){
   try{S.buf=buf;S.name=name;const z=await JSZip.loadAsync(S.buf);
-    S.xml=await z.file('word/document.xml').async('string');S.hf={};
+    S.xml=await z.file('word/document.xml').async('string');S.hf={};S.dsz=0;
+    {const sf=z.file('word/styles.xml');if(sf){const st=await sf.async('string'),nm=/<w:style\b[^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(st),a=nm&&/<w:sz w:val="(\d+)"/.exec(nm[0]),b=/<w:docDefaults>[\s\S]*?<w:sz w:val="(\d+)"/.exec(st);S.dsz=+((a&&a[1])||(b&&b[1])||0)}}
     for(const n of Object.keys(z.files))if(/^word\/(header|footer)\d*\.xml$/.test(n))S.hf[n]=await z.file(n).async('string');
     S.A=analyzeDoc(parse(S.xml));const A=S.A;
     if(!A.qs.length)throw new Error('Không tìm thấy câu hỏi dạng "Câu 1:", "Câu 2:"…');
@@ -281,7 +341,7 @@ function readCfg(){return{n:Math.max(1,Math.min(50,+$('n').value||1)),start:$('s
 async function build(plan,code){
   const z=await JSZip.loadAsync(S.buf),doc=parse(S.xml),A=analyzeDoc(doc),hdrEdits={};
   S.hdrIn.forEach(({i,inp})=>{if(inp.value!==inp.dataset.orig)hdrEdits[i]=inp.value});
-  applyPlan(doc,A,plan,code,{hdrEdits,oldCode:S.oldCode});z.file('word/document.xml',ser(doc));
+  applyPlan(doc,A,plan,code,{hdrEdits,oldCode:S.oldCode,relayout:$('o_lay').checked,dsz:S.dsz});z.file('word/document.xml',ser(doc));
   for(const n in S.hf){const d=parse(S.hf[n]);
     if(n===S.fnode&&$('ftxt').value!==$('ftxt').dataset.orig){const ns=footerNodes(d);if(ns){setT(ns[0],$('ftxt').value.split('{MA}').join(code));ns.slice(1).forEach(t=>setT(t,''))}}
     else replaceCode(d,S.oldCode,code);z.file(n,ser(d))}
