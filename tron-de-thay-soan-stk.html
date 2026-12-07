@@ -18,7 +18,8 @@ button.p{background:var(--pr);border-color:var(--pr);color:#fff;font-weight:600}
 .drop{border:2px dashed var(--bd);border-radius:10px;padding:16px;text-align:center;color:var(--mu);cursor:pointer}.drop.on{border-color:var(--pr)}
 .m{font-size:13px;color:var(--mu)}.ok{color:var(--ok)}.wr{color:var(--wr)}.er{color:var(--er)}
 .tb{overflow:auto;max-height:340px;border:1px solid var(--bd);border-radius:8px;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:left}th{position:sticky;top:0;background:var(--card)}td input{width:100px;padding:3px 6px}td input.bad{border-color:var(--er)}
+th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:left}
+#ktb th,#ktb td{text-align:center;border:1px solid var(--bd)}#ktb td:first-child{font-weight:600}th{position:sticky;top:0;background:var(--card)}td input{width:100px;padding:3px 6px}td input.bad{border-color:var(--er)}
 .pv{color:var(--mu);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 #log{white-space:pre-wrap;font-size:13px;margin-top:8px}.hl{display:flex;gap:6px;margin-bottom:6px}
 </style>
@@ -374,11 +375,24 @@ $('go').onclick=async()=>{
   catch(e){console.error(e);log('Lỗi khi trộn: '+e.message,'er')}
   $('go').disabled=false};
 const keyAoa=()=>[['Câu\\Mã đề',...S.res.map(x=>x.code)],...S.A.qs.map((_,i)=>[i+1,...S.res.map(x=>x.key[i])])];
-$('zip').onclick=async()=>{const z=new JSZip();S.res.forEach(x=>z.file('De_'+x.code+'.docx',x.blob));
-  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(keyAoa());XLSX.utils.book_append_sheet(wb,ws,'DapAn');z.file('DapAn.xlsx',XLSX.write(wb,{type:'array',bookType:'xlsx'}));
+const colL=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+async function buildXlsx(aoa){
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n',T='http://schemas.openxmlformats.org/',nc=aoa[0].length,z=new JSZip();
+  const cell=(v,r,c)=>{const ref=colL(c)+(r+1),st=r===0?2:c===0?3:1;
+    if(typeof v==='number')return`<c r="${ref}" s="${st}"><v>${v}</v></c>`;
+    return`<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${X(v)}</t></is></c>`};
+  const rows=aoa.map((row,r)=>`<row r="${r+1}" ht="${r===0?26:22}" customHeight="1">${row.map((v,c)=>cell(v,r,c)).join('')}</row>`).join('');
+  z.file('[Content_Types].xml',H+`<Types xmlns="${T}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`);
+  z.file('_rels/.rels',H+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  z.file('xl/workbook.xml',H+`<workbook xmlns="${T}spreadsheetml/2006/main" xmlns:r="${T}officeDocument/2006/relationships"><sheets><sheet name="DapAn" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+  z.file('xl/_rels/workbook.xml.rels',H+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${T}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+  const al='<alignment horizontal="center" vertical="center" wrapText="1"/>';
+  z.file('xl/styles.xml',H+`<styleSheet xmlns="${T}spreadsheetml/2006/main"><fonts count="2"><font><sz val="12"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="12"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  z.file('xl/worksheets/sheet1.xml',H+`<worksheet xmlns="${T}spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colL(nc-1)}${aoa.length}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="B2" sqref="B2"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="${Math.max(nc,2)}" width="12" customWidth="1"/></cols><sheetData>${rows}</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`);
+  return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',compression:'DEFLATE'})}
+$('zip').onclick=async()=>{const z=new JSZip();S.res.forEach(x=>z.file('De_'+x.code+'.docx',x.blob));z.file('DapAn.xlsx',await buildXlsx(keyAoa()));
   dl(await z.generateAsync({type:'blob'}),'CacMaDe.zip')};
-$('xl').onclick=()=>{const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(keyAoa());ws['!cols']=[{wch:12},...S.res.map(()=>({wch:10}))];XLSX.utils.book_append_sheet(wb,ws,'DapAn');
-  dl(new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/octet-stream'}),'DapAn.xlsx')};
+$('xl').onclick=async()=>dl(await buildXlsx(keyAoa()),'DapAn.xlsx');
 $('csv').onclick=()=>dl(new Blob(['\ufeff'+XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(keyAoa()))],{type:'text/csv;charset=utf-8'}),'DapAn.csv');
 /* ===== Thông tin đề, mẫu, nhập trực tiếp ===== */
 const X=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -475,9 +489,8 @@ async function makeDocx(info,parts,code){
   return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',compression:'DEFLATE'})}
 $('bsample').onclick=()=>{$('typed').value=SAMPLE};
 $('tdoc').onclick=async()=>dl(await makeDocx(getInfo(),parseText(SAMPLE).parts,'0000'),'Mau_De.docx');
-$('txl').onclick=()=>{const rows=S.A?S.A.qs.map((q,i)=>[i+1,'']):parseText(SAMPLE).ans.map((a,i)=>[i+1,a]);
-  const ws=XLSX.utils.aoa_to_sheet([['Câu\\Mã đề',S.oldCode||'0000'],...rows]),wb=XLSX.utils.book_new();ws['!cols']=[{wch:12},{wch:12}];XLSX.utils.book_append_sheet(wb,ws,'DapAn');
-  dl(new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/octet-stream'}),'Mau_DapAn.xlsx')};
+$('txl').onclick=async()=>{const rows=S.A?S.A.qs.map((q,i)=>[i+1,'']):parseText(SAMPLE).ans.map((a,i)=>[i+1,a]);
+  dl(await buildXlsx([['Câu\\Mã đề',S.oldCode||'0000'],...rows]),'Mau_DapAn.xlsx')};
 $('btype').onclick=async()=>{const r=parseText($('typed').value);
   if(!r.parts.some(p=>p.qs.length)){$('info').innerHTML='<span class="er">Chưa có câu hỏi nào. Mỗi câu bắt đầu bằng "Câu 1:" (xem ví dụ).</span>';return}
   try{const blob=await makeDocx(getInfo(),r.parts,'0000');S.typedBlob=blob;$('btyped').hidden=false;S.cols=[];$('kcol').innerHTML='';
