@@ -68,7 +68,8 @@ th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:left}th{posit
 <div><label>Khối</label><select id="i_khoi"><option value="">—</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option selected>11</option><option>12</option></select></div>
 <div><label>Thời gian làm bài (phút)</label><input type="number" id="i_tg" value="45" min="5" max="300"></div>
 <div><label>Kỳ kiểm tra (gõ hoặc chọn)</label><input type="text" id="i_ky" list="kylist" value="Giữa HKI"><datalist id="kylist"><option value="Giữa HKI"><option value="Cuối HKI"><option value="Giữa HKII"><option value="Cuối HKII"><option value="15 phút"><option value="Thường xuyên"></datalist></div>
-<div><label>Năm học</label><input type="text" id="i_nh" value="2026-2027"></div></div>
+<div><label>Năm học</label><input type="text" id="i_nh" value="2026-2027"></div>
+<div style="grid-column:1/-1"><label>Dòng ghi chú dưới đầu đề khi soạn/tải mẫu đề (tùy chọn, VD: Cho: c = 4200 J/(kg.K); T(K) = t(°C) + 273,15)</label><input type="text" id="i_note"></div></div>
 <div class="row" style="margin-bottom:12px"><button id="binfo">Điền thông tin vào đầu đề</button><span class="m">Thông tin tự điền vào các dòng đầu đề bên dưới (đề tải lên) hoặc dùng khi soạn đề trực tiếp.</span></div>
 <div class="m" style="margin-bottom:8px">Sửa nội dung nếu cần. Dùng <b>{MA}</b> để tự điền mã đề; mã đề cũ trong đề tự động được thay bằng mã đề mới.</div>
 <div id="hdr"></div>
@@ -242,10 +243,19 @@ function footerNodes(doc){
       if(isW(n,'t'))nodes.push(n)});
     if(stop&&nodes.length)return nodes}
   return null}
+function pageFieldize(p){const ts=tNodes(p);let acc='';
+  for(const t of ts){const x=t.textContent;
+    if(/^\s*\d+\s*$/.test(x)&&/Đề có\s*$/i.test(acc)){const r=t.parentNode;if(!isW(r,'r')||ch(r).some(y=>!isW(y,'rPr')&&y!==t))return;
+      const d=p.ownerDocument,rpr=ch(r).find(y=>isW(y,'rPr')),par=r.parentNode;
+      const mkr=k=>{const e=d.createElementNS(W,'w:r');if(rpr)e.appendChild(rpr.cloneNode(true));e.appendChild(k);return e};
+      const fc=ty=>{const e=d.createElementNS(W,'w:fldChar');e.setAttributeNS(W,'w:fldCharType',ty);return e};
+      const it=d.createElementNS(W,'w:instrText');it.setAttributeNS(XNS,'xml:space','preserve');it.textContent=' NUMPAGES ';
+      par.insertBefore(mkr(fc('begin')),r);par.insertBefore(mkr(it),r);par.insertBefore(mkr(fc('separate')),r);par.insertBefore(mkr(fc('end')),r.nextSibling);return}
+    acc+=x}}
 function applyPlan(doc,A,plan,code,o){
   A.hdr.forEach((p,i)=>{const nt=o.hdrEdits&&o.hdrEdits[i];
     if(nt!=null){const ts=tNodes(p);if(ts.length){setT(ts[0],nt.split('{MA}').join(code));ts.slice(1).forEach(t=>setT(t,''))}}
-    else if(o.oldCode)repNodes(tNodes(p),o.oldCode,code)});
+    else{if(o.oldCode)repNodes(tNodes(p),o.oldCode,code);pageFieldize(p)}});
   const seq=[],pos={};
   A.items.forEach(it=>{
     if(it.t==='s'){seq.push(...it.blocks);return}
@@ -373,7 +383,7 @@ $('csv').onclick=()=>dl(new Blob(['\ufeff'+XLSX.utils.sheet_to_csv(XLSX.utils.ao
 /* ===== Thông tin đề, mẫu, nhập trực tiếp ===== */
 const X=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const getInfo=()=>{const m=$('i_mon').value==='__'?$('i_mon2').value.trim().toUpperCase():$('i_mon').value;
-  return{so:$('i_so').value.trim(),truong:$('i_tr').value.trim(),mon:(m+' '+$('i_khoi').value).trim(),tg:$('i_tg').value||'45',ky:$('i_ky').value.trim(),nh:$('i_nh').value.trim()}};
+  return{so:$('i_so').value.trim(),truong:$('i_tr').value.trim(),mon:(m+' '+$('i_khoi').value).trim(),tg:$('i_tg').value||'45',ky:$('i_ky').value.trim(),nh:$('i_nh').value.trim(),note:($('i_note')||{value:''}).value.trim()}};
 const infoLines=v=>({so:v.so,tr:v.truong,title:'ĐỀ KIỂM TRA '+v.ky.toUpperCase()+(v.nh?' NĂM '+v.nh:''),mon:'Môn thi: '+v.mon,tg:'Thời gian làm bài '+v.tg+' phút, không kể thời gian phát đề'});
 function applyInfo(){if(!S.hdrIn.length)return;const v=infoLines(getInfo());
   S.hdrIn.forEach(({inp})=>{const t=inp.value;let n=null;
@@ -427,24 +437,41 @@ function parseText(txt){const parts=[];let part=null,q=null;const mk=t=>{part={t
     q.text+=(q.text?' ':'')+s}
   const ans=[];parts.forEach(p=>p.t!=='essay'&&p.qs.forEach(q=>ans.push(p.t==='tf'?q.marks.join(''):q.ans)));return{parts,ans}}
 async function makeDocx(info,parts,code){
-  const v=infoLines(info),B=[],NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
-  const p=(t,o={})=>`<w:p><w:pPr>${o.c?'<w:jc w:val="center"/>':''}</w:pPr>${t===''?'':`<w:r>${o.b?'<w:rPr><w:b/></w:rPr>':''}<w:t xml:space="preserve">${X(t)}</w:t></w:r>`}</w:p>`;
-  B.push(p(v.so,{c:1}),p(v.tr,{c:1,b:1}),p('ĐỀ CHÍNH THỨC',{c:1,b:1}),p(v.title,{c:1,b:1}),p(v.mon,{c:1,b:1}),p(v.tg,{c:1}),p(''),p('Họ tên thí sinh: ………………………………Số báo danh: ……………..'),p('Mã đề thi '+code,{b:1}),p(''));
-  let pi=0;for(const pt of parts){const R=['I','II','III','IV'][pi++],n=pt.qs.length;
-    if(pt.t==='mc')B.push(p(`PHẦN ${R}. Câu trắc nghiệm nhiều phương án lựa chọn. Thí sinh trả lời từ câu 1 đến câu ${n}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.`,{b:1}));
-    else if(pt.t==='tf')B.push(p(`PHẦN ${R}. Câu trắc nghiệm đúng sai. Thí sinh trả lời từ câu 1 đến câu ${n}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`,{b:1}));
-    else if(pt.t==='sa')B.push(p(`PHẦN ${R}. Câu trắc nghiệm trả lời ngắn. Thí sinh trả lời từ câu 1 đến câu ${n}.`,{b:1}));
-    else{B.push(p(`PHẦN ${R}. TỰ LUẬN`,{b:1}));pt.lines.forEach(l=>B.push(p(l)));continue}
-    pt.qs.forEach((q,i)=>{B.push(p(`Câu ${i+1}: ${q.text}`));q.opts.forEach((o,j)=>B.push(p('    '+(pt.t==='mc'?'ABCD'[j]+'.':'abcd'[j]+')')+' '+o)))})}
-  B.push(p(''),p('-------------- HẾT ---------------',{c:1,b:1}),p('- Thí sinh không được sử dụng tài liệu;'),p('- Cán bộ coi thi không giải thích gì thêm.'));
-  const R='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n',T='http://schemas.openxmlformats.org/',z=new JSZip();
-  z.file('[Content_Types].xml',R+`<Types xmlns="${T}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
-  z.file('_rels/.rels',R+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
-  z.file('word/_rels/document.xml.rels',R+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${T}officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>`);
-  z.file('word/styles.xml',R+`<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`);
-  const fr=t=>`<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`,fl=(a,b)=>`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${a} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>${b}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
-  z.file('word/footer1.xml',R+`<w:ftr ${NS}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${fr('Mã đề thi '+code+' - Trang ')}${fl('PAGE','1')}${fr('/')}${fl('NUMPAGES','1')}</w:p></w:ftr>`);
-  z.file('word/document.xml',R+`<w:document ${NS} xmlns:r="${T}officeDocument/2006/relationships"><w:body>${B.join('')}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  const v=infoLines(info),NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const rp=o=>`<w:rPr>${o.b?'<w:b/><w:bCs/>':''}${o.i?'<w:i/><w:iCs/>':''}<w:sz w:val="${o.sz||26}"/><w:szCs w:val="${o.sz||26}"/></w:rPr>`;
+  const R=(t,o={})=>t===''?'':`<w:r>${rp(o)}<w:t xml:space="preserve">${X(t)}</w:t></w:r>`;
+  const F=(ins,val,o={})=>{const f=ty=>`<w:r>${rp(o)}<w:fldChar w:fldCharType="${ty}"/></w:r>`;return f('begin')+`<w:r>${rp(o)}<w:instrText xml:space="preserve"> ${ins} </w:instrText></w:r>`+f('separate')+R(val,o)+f('end')};
+  const P=(runs,o={})=>`<w:p><w:pPr>${o.bdr||''}${o.tabs||''}${o.sp?`<w:spacing ${o.sp}/>`:''}${o.ind?`<w:ind ${o.ind}/>`:''}${o.jc?`<w:jc w:val="${o.jc}"/>`:''}<w:rPr><w:sz w:val="${o.psz||26}"/></w:rPr></w:pPr>${runs}</w:p>`;
+  const nb=['top','left','bottom','right','insideH','insideV'].map(n=>`<w:${n} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`).join('');
+  const sg=['top','left','bottom','right'].map(n=>`<w:${n} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('');
+  const TBL=(w,cells,ind,h)=>`<w:tbl><w:tblPr><w:tblW w:w="${w.reduce((a,b)=>a+b)}" w:type="dxa"/>${ind!=null?`<w:tblInd w:w="${ind}" w:type="dxa"/>`:'<w:jc w:val="center"/>'}<w:tblBorders>${nb}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${w.map(x=>`<w:gridCol w:w="${x}"/>`).join('')}</w:tblGrid><w:tr>${h?`<w:trPr><w:trHeight w:val="${h}"/></w:trPr>`:''}${cells.map((c,i)=>`<w:tc><w:tcPr><w:tcW w:w="${w[i]}" w:type="dxa"/>${c.pr||''}</w:tcPr>${c.x}</w:tc>`).join('')}</w:tr></w:tbl>`;
+  const C='center',L15='w:line="360" w:lineRule="auto"';
+  const B=[];
+  B.push(TBL([4395,5953],[
+    {x:P(R(v.so,{sz:28}),{jc:C,psz:28})+P(R(v.tr,{b:1,sz:24}),{jc:C,psz:24})+P('',{jc:C,psz:24})+P(R('ĐỀ CHÍNH THỨC',{b:1}),{jc:C})+P(R('(Đề có ',{i:1,sz:24})+F('NUMPAGES','3',{i:1,sz:24})+R(' trang)',{i:1,sz:24}),{jc:C,psz:24})},
+    {x:P(R(v.title,{b:1}),{jc:C,sp:L15})+P(R(v.mon,{b:1}),{jc:C,sp:L15})+P(R(v.tg,{i:1}),{jc:C,sp:L15})+P('',{jc:C,psz:8,bdr:'<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>',ind:'w:left="900" w:right="900"'})}]));
+  B.push(P('',{psz:16}));
+  B.push(TBL([8067,1920],[
+    {x:P(R('Họ tên thí sinh',{b:1,sz:24})+R(': ',{sz:24})+'<w:r><w:tab/></w:r>'+R('Số báo danh:',{b:1,sz:24})+R(' ',{sz:24})+'<w:r><w:tab/></w:r>',{sp:'w:before="120"',jc:'left',psz:24,tabs:'<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="5000"/><w:tab w:val="right" w:leader="dot" w:pos="7800"/></w:tabs>'})},
+    {pr:`<w:tcBorders>${sg}</w:tcBorders><w:tcMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tcMar>`,x:P(R('Mã đề thi '+code,{b:1,sz:24}),{sp:'w:before="40"',jc:C,psz:24})}],-147,458));
+  B.push(P('',{psz:8,sp:'w:line="360" w:lineRule="auto"'}));
+  if(info.note)B.push(P(R(info.note,{i:1,sz:24}),{sp:'w:before="120" w:after="100" w:line="276" w:lineRule="auto"',jc:'both',psz:24}));
+  const hd={mc:'Câu trắc nghiệm nhiều phương án lựa chọn.',tf:'Câu trắc nghiệm đúng sai.',sa:'Câu trắc nghiệm trả lời ngắn.'};
+  const tail={mc:n=>` Thí sinh trả lời từ câu 1 đến câu ${n}. Mỗi câu hỏi thí sinh chỉ chọn một phương án.`,tf:n=>` Thí sinh trả lời từ câu 1 đến câu ${n}. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.`,sa:n=>` Thí sinh trả lời từ câu 1 đến câu ${n}.`};
+  let pi=0;for(const pt of parts){const Rm=['I','II','III','IV'][pi++],n=pt.qs.length,sp='w:before="180" w:after="120"';
+    if(pt.t==='essay'){B.push(P(R(`PHẦN ${Rm}. TỰ LUẬN`,{b:1}),{sp,jc:'left'}));
+      pt.lines.forEach(l=>{const m=/^(Câu\s*\d+\s*[:.)]?)\s*(.*)$/i.exec(l);B.push(P(m?R(m[1]+' ',{b:1})+R(m[2]):R(l),{jc:'both',sp:'w:after="40"'}))});continue}
+    B.push(P(R(`PHẦN ${Rm}. ${hd[pt.t]}`,{b:1})+R(tail[pt.t](n)),{sp,jc:'both'}));
+    pt.qs.forEach((q,i)=>{B.push(P(R(`Câu ${i+1}: `,{b:1})+R(q.text),{jc:'both',sp:'w:before="60" w:after="40"'}));
+      q.opts.forEach((o,j)=>B.push(P(R(pt.t==='mc'?'ABCD'[j]+'.':'abcd'[j]+')',{b:1})+R(' '+o),{ind:'w:left="284"',jc:'left'})))})}
+  B.push(P('',{}),P(R('-------------- HẾT ---------------',{b:1}),{jc:C}),P(R('- Thí sinh không được sử dụng tài liệu;'),{jc:'left'}),P(R('- Cán bộ coi thi không giải thích gì thêm.'),{jc:'left'}));
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n',T='http://schemas.openxmlformats.org/',z=new JSZip();
+  z.file('[Content_Types].xml',H+`<Types xmlns="${T}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
+  z.file('_rels/.rels',H+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  z.file('word/_rels/document.xml.rels',H+`<Relationships xmlns="${T}package/2006/relationships"><Relationship Id="rId1" Type="${T}officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${T}officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>`);
+  z.file('word/styles.xml',H+`<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="26"/><w:szCs w:val="26"/><w:lang w:val="vi-VN" w:eastAsia="en-US"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`);
+  z.file('word/footer1.xml',H+`<w:ftr ${NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${R('Mã đề thi '+code+' - ',{sz:24})+R('Trang ',{sz:24})+F('PAGE','1',{sz:24})+R('/ ',{sz:24})+F('NUMPAGES','3',{sz:24})}</w:p></w:ftr>`);
+  z.file('word/document.xml',H+`<w:document ${NS} xmlns:r="${T}officeDocument/2006/relationships"><w:body>${B.join('')}<w:sectPr><w:footerReference w:type="default" r:id="rId2"/><w:pgSz w:w="11907" w:h="16840" w:code="9"/><w:pgMar w:top="960" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`);
   return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',compression:'DEFLATE'})}
 $('bsample').onclick=()=>{$('typed').value=SAMPLE};
 $('tdoc').onclick=async()=>dl(await makeDocx(getInfo(),parseText(SAMPLE).parts,'0000'),'Mau_De.docx');
