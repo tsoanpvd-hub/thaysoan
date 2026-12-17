@@ -217,6 +217,7 @@ tr.hl td{background:var(--blue-soft)}
 .mprev{margin:4px 0 0;padding:4px 8px;background:var(--bg2,#f4f6fa);border-radius:6px;font-size:15px}
 
 .dt{border-collapse:collapse;margin:8px 0;font-family:var(--f-ui)}.dt th,.dt td{border:1px solid #9aa4b5;padding:4px 12px;text-align:center}.dt th{background:#eef1f6;font-weight:600}
+.guarded .sq .qt,.guarded .sq .opt,.guarded .sq .tfrow .tx{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.guarded .sq input,.guarded .sq textarea{-webkit-user-select:text;user-select:text}.pill.bad{background:#fde3e1;color:#9b1c14}
 
 </style>
 <!--STK-BOOT-->
@@ -1509,7 +1510,7 @@ ACT['ex-dup'] = async el => {
 
 /* ----- mở trình soạn đề ----- */
 ACT['ex-new'] = () => {
-  A.D = { id: uid(), isNew: true, exam: { name: '', code: '', classIds: [], minutes: 45, shuffle: false, open: false, deadline: null, maDe: '', sc: DEFAULT_SC() }, qs: { p1: [], p2: [], p3: [], p4: [] }, keys: {}, known: {} };
+  A.D = { id: uid(), isNew: true, exam: { name: '', code: '', classIds: [], minutes: 45, shuffle: false, guardOn: true, guardMax: 3, open: false, deadline: null, maDe: '', sc: DEFAULT_SC() }, qs: { p1: [], p2: [], p3: [], p4: [] }, keys: {}, known: {} };
   A.ui.src = ''; A.ui.warns = []; render(); window.scrollTo(0, 0);
 };
 ACT['ex-edit'] = async el => {
@@ -1583,7 +1584,8 @@ function vEditor() {
     '<label class="field"><span>Thời gian mở đề (để trống là mở ngay khi bật)</span><input type="datetime-local" data-b="exam.openAtStr" value="' + esc(ex.openAtStr !== undefined ? ex.openAtStr : (ex.openAt ? toLocalDT(ex.openAt) : '')) + '"></label>' +
     '<label class="field"><span>Thời gian đóng đề (để trống là không tự đóng)</span><input type="datetime-local" data-b="exam.deadlineStr" value="' + esc(ex.deadlineStr !== undefined ? ex.deadlineStr : (ex.deadline ? toLocalDT(ex.deadline) : '')) + '"></label></div><p class="small muted" style="margin-top:8px">Đồng hồ làm bài của mỗi học sinh bắt đầu chạy khi em bấm "Bắt đầu làm bài", không phải lúc mở đề. Quá giờ đóng đề, bài đang làm tự động nộp. Giờ theo đồng hồ của thiết bị.</p>' +
     '<div style="margin-top:12px"><span class="small muted" style="font-weight:500">Lớp áp dụng</span><div class="row" style="margin-top:6px">' + (A.classes.length ? A.classes.slice().sort((a, b) => viSort(a.name, b.name)).map(c => '<label class="pill" style="display:inline-flex;gap:6px;align-items:center;padding:6px 12px;cursor:pointer"><input type="checkbox" data-c="cls-pick" data-id="' + c.id + '"' + ((ex.classIds || []).includes(c.id) ? ' checked' : '') + '> ' + esc(c.name) + '</label>').join('') : '<span class="small muted">Chưa có lớp. Hãy tạo lớp ở mục Lớp trước.</span>') + '</div></div>' +
-    '<div class="row" style="margin-top:12px;gap:18px"><label class="row small"><input type="checkbox" data-b="exam.shuffle" ' + (ex.shuffle ? 'checked' : '') + '> Xáo trộn thứ tự câu và phương án A, B, C, D cho mỗi học sinh</label><label class="row small"><input type="checkbox" data-b="exam.open" ' + (ex.open ? 'checked' : '') + '> Bật đề (học sinh vào được trong khoảng giờ mở và đóng đề)</label></div></section>';
+    '<div class="row" style="margin-top:12px;gap:18px"><label class="row small"><input type="checkbox" data-b="exam.shuffle" ' + (ex.shuffle ? 'checked' : '') + '> Xáo trộn thứ tự câu và phương án A, B, C, D cho mỗi học sinh</label><label class="row small"><input type="checkbox" data-b="exam.open" ' + (ex.open ? 'checked' : '') + '> Bật đề (học sinh vào được trong khoảng giờ mở và đóng đề)</label></div>' +
+    '<div class="card" style="margin-top:12px;padding:12px;background:var(--bg2,#f4f6fa)"><label class="row small"><input type="checkbox" data-b="exam.guardOn" ' + (gOn(ex) ? 'checked' : '') + '> <b>Chống gian lận</b>: ghi nhận khi học sinh rời khỏi màn hình làm bài (chuyển tab hoặc ứng dụng, chia đôi màn hình)</label><div class="row small" style="margin-top:8px;gap:8px"><span>Cho phép tối đa</span><input type="number" min="0" max="20" style="width:72px" data-b="exam.guardMax" data-t="num" value="' + gMax(ex) + '" aria-label="Số lần cho phép"><span>lần. Vượt quá số này, bài tự động nộp và có ghi chú trong kết quả.</span></div><p class="small muted" style="margin-top:6px">App không phát hiện được việc tra cứu bằng một thiết bị khác đặt bên cạnh. Mỗi lần rời màn hình đều hiện cảnh báo cho học sinh.</p></div></section>';
   h += '<section class="card"><h3>Tải đề lên</h3><p class="small muted" style="margin:4px 0 10px">Chọn tệp Word (.docx), PDF hoặc ảnh chụp đề. App tự tách thành 4 phần và lấy hình trong đề đưa vào từng câu. Thầy kiểm tra lại bên dưới rồi mới lưu.</p>' +
     '<div class="dropzone"><p>Kéo thả tệp vào đây hoặc</p><div class="row" style="justify-content:center;margin-top:8px"><label class="btn pri">Chọn tệp đề<input type="file" id="edfile" accept=".docx,.pdf,image/*" multiple hidden data-c="ed-files"></label><button class="btn" data-a="ed-paste">Dán văn bản đề</button></div><p class="small muted" style="margin-top:8px" id="edstat">' + esc(A.ui.src || '') + '</p></div>' +
     (A.ui.warns && A.ui.warns.length ? '<div class="banner warn" style="margin-top:10px">' + A.ui.warns.map(esc).join('<br>') + '</div>' : '') + '</section>';
@@ -1645,6 +1647,8 @@ CHG['q-img'] = async el => {
 
 /* ----- nhập đề từ tệp ----- */
 function setStat(t) { A.ui.src = t; const e = $('#edstat'); if (e) e.innerHTML = t ? '<span class="spin"></span>' + esc(t) : ''; }
+function gOn(ex) { return ex.guardOn !== undefined ? !!ex.guardOn : !!(ex.guard && ex.guard.on); }
+function gMax(ex) { return ex.guardMax != null ? ex.guardMax : (ex.guard && ex.guard.max != null ? ex.guard.max : 3); }
 function adoptParsed(r, label) {
   SECS.forEach(s => (r.qs[s] || []).forEach(q => { (q.opts || []).concat(q.stmts || []).forEach(o => { if (o.i && o.i.length && /^[\s.;,]*$/.test(o.t || '')) o.t = ''; }); }));
   const D = A.D; D.qs = r.qs; D.keys = Object.assign({}, r.keys); D.exam.sc = autoScale(r.qs);
@@ -1733,7 +1737,7 @@ async function saveExam() {
   let openAt = ex.openAt || null; if (ex.openAtStr !== undefined) openAt = ex.openAtStr ? new Date(ex.openAtStr).getTime() : null;
   if (deadline && isNaN(deadline)) deadline = null; if (openAt && isNaN(openAt)) openAt = null;
   if (openAt && deadline && deadline <= openAt) return toast('Thời gian đóng đề phải sau thời gian mở đề.', true);
-  const meta = { name: ex.name, code, classIds: ex.classIds || [], minutes: ex.minutes || 0, shuffle: !!ex.shuffle, open: !!ex.open, openAt, deadline, maDe: ex.maDe || '', sc: ex.sc, n: examCounts(qs), created: ex.created || Date.now() };
+  const meta = { name: ex.name, code, classIds: ex.classIds || [], minutes: ex.minutes || 0, shuffle: !!ex.shuffle, guard: { on: gOn(ex), max: Math.max(0, Math.min(20, parseInt(gMax(ex), 10) || 0)) }, open: !!ex.open, openAt, deadline, maDe: ex.maDe || '', sc: ex.sc, n: examCounts(qs), created: ex.created || Date.now() };
   await Data.set('qs', D.id, qs); await Data.set('keys', D.id, { k: keys }); await Data.set('exams', D.id, meta);
   const i = A.exams.findIndex(x => x.id === D.id), rec = Object.assign({ id: D.id }, meta); if (i >= 0) A.exams[i] = rec; else A.exams.push(rec);
   delete A.res[D.id]; const miss = SECS.slice(0, 3).reduce((a, s) => a + qs[s].filter(q => !keyOK(s, q, keys)).length, 0);
@@ -1744,7 +1748,59 @@ ACT['ed-save'] = () => saveExam();
 
 /* ===== ui_student.js (bản web riêng): học sinh làm bài; đáp án và chấm điểm nằm ở máy chủ ===== */
 let _timer = null, _saveT = null;
-function stopTimer() { if (_timer) { clearInterval(_timer); _timer = null; } if (_saveT) { clearInterval(_saveT); _saveT = null; } }
+function stopTimer() { if (_timer) { clearInterval(_timer); _timer = null; } if (_saveT) { clearInterval(_saveT); _saveT = null; } guardStop(); }
+
+/* ----- chống gian lận: đếm số lần rời khỏi màn hình làm bài ----- */
+const G = { on: false, away: false, since: 0, until: 0, w0: 0, h0: 0, rt: null };
+function guardCfg() { const e = A.stu && A.stu.exam; return e && e.guard && e.guard.on ? { max: Math.max(0, parseInt(e.guard.max, 10) || 0) } : null; }
+function guardActive() { const s = A.stu; return !!(s && s.step === 'taking' && !s.submitting && guardCfg() && Date.now() > G.until); }
+function guardStart() {
+  if (G.on || !guardCfg()) return; G.on = true; G.away = false; G.until = Date.now() + 2500; G.w0 = window.innerWidth; G.h0 = window.innerHeight;
+  window.addEventListener('blur', gLeave); window.addEventListener('focus', gBack);
+  document.addEventListener('visibilitychange', gVis); window.addEventListener('resize', gResize);
+  document.addEventListener('copy', gCopy); document.addEventListener('cut', gCopy); document.addEventListener('contextmenu', gMenu);
+  document.body.classList.add('guarded');
+}
+function guardStop() {
+  if (!G.on) return; G.on = false;
+  window.removeEventListener('blur', gLeave); window.removeEventListener('focus', gBack);
+  document.removeEventListener('visibilitychange', gVis); window.removeEventListener('resize', gResize);
+  document.removeEventListener('copy', gCopy); document.removeEventListener('cut', gCopy); document.removeEventListener('contextmenu', gMenu);
+  document.body.classList.remove('guarded');
+}
+function guardPause(ms) { G.until = Math.max(G.until, Date.now() + (ms || 60000)); } /* mở hộp chọn ảnh/chụp ảnh: không tính */
+function gVis() { if (document.hidden) gLeave(); else gBack(); }
+function gLeave() { if (!guardActive() || G.away) return; G.away = true; G.since = Date.now(); gReport('leave'); }
+function gBack() {
+  if (!G.on || !G.away || document.hidden) return; G.away = false;
+  const s = A.stu; if (!s || s.step !== 'taking') return; const sec = Math.round((Date.now() - G.since) / 1000);
+  Api.pub('p_event', { examId: s.exam.id, stuId: s.who.id, k: 'back', sec, __tries: 1 }).catch(() => { });
+  gWarn();
+}
+function gResize() {
+  clearTimeout(G.rt); G.rt = setTimeout(() => {
+    if (!guardActive()) return; const w = window.innerWidth, h = window.innerHeight, land = w > h, was = G.w0 > G.h0;
+    if (Math.abs(w - G.h0) < G.h0 * 0.15 && Math.abs(h - G.w0) < G.w0 * 0.15 && land !== was) { G.w0 = w; G.h0 = h; return; } /* xoay màn hình (hai cạnh đổi chỗ): lấy mốc mới */
+    if (w > G.w0) G.w0 = w; if (h > G.h0 && !(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) G.h0 = h;
+    const kb = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if (w < G.w0 * 0.7 || (!kb && h < G.h0 * 0.6)) { if (!G.split) { G.split = true; gReport('split'); gWarn(); } } else G.split = false;
+  }, 700);
+}
+function gCopy(e) { if (!guardActive()) return; const t = e.target; if (t && /INPUT|TEXTAREA/.test(t.tagName)) return; e.preventDefault(); gReport('copy', true); toast('Không được sao chép nội dung đề.', true); }
+function gMenu(e) { if (!guardActive()) return; const t = e.target; if (t && /INPUT|TEXTAREA/.test(t.tagName)) return; e.preventDefault(); }
+function gReport(kind, quiet) {
+  const s = A.stu; if (!s) return;
+  Api.pub('p_event', { examId: s.exam.id, stuId: s.who.id, k: kind, ans: cleanAns(), __tries: 2 }).then(r => {
+    s.cgn = r.n; s.cgmax = r.max;
+    if (r.exceeded) { if (r.res) { s.res = r.res; s.auto = true; s.cheat = true; s.step = 'done'; s.submitting = false; stopTimer(); lsDel('stk-draft-' + s.subId); closeModal(); render(); window.scrollTo(0, 0); } else { s.cheat = true; submitNow(true, 'cheat').catch(fail); } }
+    else if (!quiet && document.hasFocus()) gWarn();
+  }).catch(() => { s.cgn = (s.cgn || 0) + (kind === 'copy' ? 0 : 1); if (s.cgmax != null && s.cgn > s.cgmax && !s.submitting) { s.cheat = true; submitNow(true, 'cheat').catch(fail); } });
+}
+function gWarn() {
+  const s = A.stu; if (!s || s.step !== 'taking' || s.submitting || s.cgn == null) return; const left = s.cgmax - s.cgn;
+  if (left < 0) return;
+  openModal('<h3 style="color:var(--red)">Cảnh báo rời khỏi bài làm</h3><p style="margin-top:8px">Em vừa rời khỏi màn hình làm bài (chuyển tab, chuyển ứng dụng hoặc chia đôi màn hình). Đây là lần thứ <b>' + s.cgn + '</b>. ' + (left > 0 ? 'Em còn <b>' + left + '</b> lần cho phép. Rời thêm nữa vượt quá ' + s.cgmax + ' lần thì <b>bài sẽ tự động nộp</b>.' : 'Nếu rời khỏi màn hình thêm <b>một lần nữa</b>, bài sẽ <b>tự động nộp</b>.') + ' Việc này được ghi lại trong kết quả gửi thầy cô.</p><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn pri" data-a="modal-close">Em đã hiểu, tiếp tục làm bài</button></div>');
+}
 function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* bỏ qua */ } }
 function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* bỏ qua */ } }
@@ -1829,7 +1885,9 @@ ACT['stu-start'] = async () => {
     if (draft && draft.a && Object.keys(draft.a).length > Object.keys(s.a).length) s.a = draft.a;
     s.imgs = {}; (r.simg || []).forEach(x => { (s.imgs[x.q] = s.imgs[x.q] || []).push({ id: x.id, d: x.d }); });
     s.started = r.started; s.end = r.end == null ? Infinity : r.end; s.dirty = false; s.step = 'taking'; s.starting = false;
-    buildPaper(); render(); window.scrollTo(0, 0); startTimer();
+    s.cgn = (r.cg || []).filter(x => x.k === 'leave' || x.k === 'split').length; s.cgmax = (s.exam.guard && s.exam.guard.max) || 0; s.cheat = false;
+    buildPaper(); render(); window.scrollTo(0, 0); startTimer(); guardStart();
+    if (guardCfg() && s.cgn > 0) { guardPause(1500); setTimeout(gWarn, 700); }
   } catch (e) { s.starting = false; throw e; }
 };
 function buildPaper() {
@@ -1885,7 +1943,7 @@ function qHtml(sec, d) {
     h += '<div style="margin-top:10px;max-width:360px"><input type="text" data-ci="ans-short" data-q="' + q.id + '" value="' + esc(a || '') + '" placeholder="Nhập đáp án, ví dụ 12,4" autocomplete="off" autocapitalize="off" aria-label="Đáp án câu ' + d.no + '"><p class="small" id="w-' + q.id + '" style="color:var(--red);margin-top:4px" hidden>Dùng dấu phẩy (,) để ngăn cách phần thập phân, ví dụ 12,4. Không dùng dấu chấm.</p></div>';
   } else {
     const im = s.imgs[q.id] || [];
-    h += '<div style="margin-top:10px"><textarea rows="6" data-ci="ans-essay" data-q="' + q.id + '" placeholder="Trình bày bài làm của em tại đây" aria-label="Bài tự luận câu ' + d.no + '">' + esc(a || '') + '</textarea><div class="thumbs" id="th-' + q.id + '">' + im.map((x, k) => '<div class="thumb"><img alt="Ảnh bài làm" src="' + esc(x.d) + '"><button data-a="essay-del" data-q="' + q.id + '" data-n="' + k + '" aria-label="Xóa ảnh">×</button></div>').join('') + '</div><label class="btn sm' + (im.length >= 3 ? '" style="opacity:.5' : '') + '">+ Chụp / tải ảnh bài làm<input type="file" accept="image/*" hidden data-c="essay-img" data-q="' + q.id + '"></label> <span class="small muted">Tối đa 3 ảnh mỗi câu.</span></div>';
+    h += '<div style="margin-top:10px"><textarea rows="6" data-ci="ans-essay" data-q="' + q.id + '" placeholder="Trình bày bài làm của em tại đây" aria-label="Bài tự luận câu ' + d.no + '">' + esc(a || '') + '</textarea><div class="thumbs" id="th-' + q.id + '">' + im.map((x, k) => '<div class="thumb"><img alt="Ảnh bài làm" src="' + esc(x.d) + '"><button data-a="essay-del" data-q="' + q.id + '" data-n="' + k + '" aria-label="Xóa ảnh">×</button></div>').join('') + '</div><label class="btn sm' + (im.length >= 3 ? '" style="opacity:.5' : '') + '">+ Chụp / tải ảnh bài làm<input type="file" accept="image/*" hidden data-c="essay-img" data-q="' + q.id + '" onclick="guardPause(90000)"></label> <span class="small muted">Tối đa 3 ảnh mỗi câu.</span></div>';
   }
   return h + '</div>';
 }
@@ -1920,6 +1978,7 @@ ACT['ans-tf'] = el => {
 CHG['ans-short'] = el => { const q = el.dataset.q; A.stu.a[q] = el.value; const w = $('#w-' + q); if (w) w.hidden = !/\d\.\d/.test(el.value); mark(q, 'p3'); };
 CHG['ans-essay'] = el => { A.stu.a[el.dataset.q] = el.value; mark(el.dataset.q, 'p4'); };
 CHG['essay-img'] = async el => {
+  guardPause(8000);
   const f = el.files[0], q = el.dataset.q; el.value = ''; if (!f) return;
   const s = A.stu, list = s.imgs[q] = s.imgs[q] || []; if (list.length >= 3) return toast('Mỗi câu tối đa 3 ảnh.', true);
   const u = await shrinkToBytes(await fileToDataURL(f), 70000); if (!u) return toast('Không đọc được ảnh này.', true);
@@ -1939,12 +1998,12 @@ ACT['stu-submit'] = () => {
   const s = A.stu, left = sum(SECS.map(x => s.paper[x].filter(d => !answered(x, d.q, s.a)).length));
   ask(left ? 'Em còn <b>' + left + '</b> câu chưa làm. Nộp bài bây giờ? Nộp rồi không sửa được.' : 'Nộp bài? Nộp rồi em không sửa được nữa.', 'Nộp bài', () => submitNow(false));
 };
-async function submitNow(auto) {
+async function submitNow(auto, reason) {
   const s = A.stu; if (!s || s.submitting) return; s.submitting = true; stopTimer(); closeModal();
   toast('Đang nộp bài…');
   try {
-    const r = await Api.pub('p_submit', { examId: s.exam.id, stuId: s.who.id, ans: cleanAns(), auto: !!auto });
-    lsDel('stk-draft-' + s.subId); s.res = r; s.step = 'done'; s.auto = !!(auto || r.auto); s.submitting = false; render(); window.scrollTo(0, 0);
+    const r = await Api.pub('p_submit', { examId: s.exam.id, stuId: s.who.id, ans: cleanAns(), auto: !!auto, reason: reason || '' });
+    lsDel('stk-draft-' + s.subId); s.res = r; s.step = 'done'; s.auto = !!(auto || r.auto); s.cheat = !!(reason === 'cheat' || r.cheat); s.submitting = false; render(); window.scrollTo(0, 0);
   } catch (e) {
     s.submitting = false; if (s.step === 'taking') { startTimer(); }
     throw new Error('Chưa nộp được bài (' + ((e && e.message) || 'lỗi kết nối') + '). Em đừng đóng trang, hãy bấm Nộp bài lại. Bài làm vẫn được giữ.');
@@ -1952,7 +2011,7 @@ async function submitNow(auto) {
 }
 function vDone() {
   const s = A.stu, g = s.res, e = s.exam, hasEssay = g.hasEssay;
-  return '<div class="card result"><p class="muted">' + esc(s.who.n) + ' · ' + esc(s.cls.name) + '</p><h2 style="margin-top:6px">' + esc(e.name) + '</h2>' + (s.auto ? '<p class="small" style="margin-top:8px"><span class="pill warn">Hết giờ, bài đã tự động nộp</span></p>' : '') +
+  return '<div class="card result"><p class="muted">' + esc(s.who.n) + ' · ' + esc(s.cls.name) + '</p><h2 style="margin-top:6px">' + esc(e.name) + '</h2>' + (s.cheat ? '<p class="small" style="margin-top:8px"><span class="pill warn">Bài đã tự động nộp do rời khỏi màn hình làm bài quá số lần quy định</span></p>' : s.auto ? '<p class="small" style="margin-top:8px"><span class="pill warn">Hết giờ, bài đã tự động nộp</span></p>' : '') +
     '<div class="big">' + fmt(hasEssay ? g.obj : g.total) + '<small> / ' + fmt(hasEssay ? g.objMax : g.maxTotal) + '</small></div><p>' + (hasEssay ? 'Điểm phần trắc nghiệm. Phần tự luận sẽ do giáo viên chấm và cộng thêm sau.' : 'Điểm tổng của bài làm.') + '</p><p class="small muted" style="margin-top:12px">Đã nộp lúc ' + fmtTime(g.submitted) + '. Em không xem được từng câu đúng sai.</p>' +
     '<div class="row" style="margin-top:18px;justify-content:center"><button class="btn" data-a="home">Về trang đầu</button></div></div>';
 }
@@ -1976,6 +2035,9 @@ async function ensureRes(force) {
   try { await loadRes(id, force); } catch (e) { return fail(e); }
   if (!had || force) render();
 }
+function cgInfo(sub) { const ev = (sub && sub.cg) || [], n = ev.filter(x => x.k === 'leave' || x.k === 'split').length, c = ev.filter(x => x.k === 'copy').length; return { ev, n, c, note: (sub && sub.note) || '' }; }
+function cgText(sub) { const i = cgInfo(sub); if (!i.n && !i.c && !i.note) return ''; return (i.n ? 'Rời màn hình ' + i.n + ' lần' : '') + (i.c ? (i.n ? '; ' : '') + 'thử sao chép ' + i.c + ' lần' : '') + (i.note ? (i.n || i.c ? '. ' : '') + i.note : ''); }
+function cgCell(sub) { const i = cgInfo(sub); if (!i.n && !i.c && !i.note) return ''; return '<span class="pill ' + (i.note ? 'bad' : i.n ? 'warn' : '') + '" title="' + esc(cgText(sub)) + '">' + (i.n ? i.n + ' lần rời' : 'sao chép ' + i.c) + (i.note ? ' · tự nộp' : '') + '</span>'; }
 function rosterRows(R) {
   const ids = (R.ex.classIds && R.ex.classIds.length) ? R.ex.classIds : A.classes.map(c => c.id), rows = [], seen = new Set();
   const cf = A.ui.rCls || '';
@@ -2007,11 +2069,11 @@ function vResults() {
   if (miss) h += '<div class="banner warn" style="margin-bottom:12px">Đề còn ' + miss + ' câu trắc nghiệm chưa có đáp án, các câu này đang tính 0 điểm. Hãy bổ sung ở mục Đề kiểm tra, điểm sẽ tự tính lại.</div>';
   if (pend) h += '<div class="banner" style="margin-bottom:12px">' + pend + ' bài có câu tự luận chưa chấm. Bấm "Chi tiết" để chấm và nhập điểm.</div>';
   if (!rows.length) return h + empty('Chưa có học sinh', '<p>Hãy gán đề cho lớp có học sinh.</p>');
-  h += '<div class="card" style="padding:6px 10px"><div class="tw"><table><thead><tr><th>STT</th><th>Họ và tên</th><th>Lớp</th><th>Trạng thái</th>' + SECS.map(s => '<th class="n">' + secLabel(s) + '</th>').join('') + '<th class="n">Tổng</th><th>Giờ nộp</th><th></th></tr></thead><tbody>' +
+  h += '<div class="card" style="padding:6px 10px"><div class="tw"><table><thead><tr><th>STT</th><th>Họ và tên</th><th>Lớp</th><th>Trạng thái</th>' + SECS.map(s => '<th class="n">' + secLabel(s) + '</th>').join('') + '<th class="n">Tổng</th><th>Giờ nộp</th><th>Cảnh báo</th><th></th></tr></thead><tbody>' +
     rows.map((r, i) => {
       const g = r.g;
       return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.n) + '</td><td>' + esc(r.cname) + '</td><td>' + (g ? (r.sub.auto ? '<span class="pill warn">Tự nộp</span>' : '<span class="pill ok">Đã nộp</span>') : r.prog ? '<span class="pill blue">Đang làm</span>' : '<span class="pill">Chưa làm</span>') + '</td>' +
-        SECS.map(s => '<td class="n">' + (g ? (s === 'p4' && R.qs.p4.length && g.pending ? '<span class="muted">chưa chấm</span>' : fmt(g.sec[s])) : '–') + '</td>').join('') + '<td class="n"><b class="score">' + (g ? fmt(g.total) : '–') + '</b></td><td class="small">' + (g ? fmtTime(r.sub.submitted) : '') + '</td><td>' + (g ? '<button class="btn sm" data-a="res-detail" data-s="' + r.id + '">Chi tiết</button>' : r.prog ? '<button class="btn sm" data-a="res-reset" data-s="' + r.id + '">Xóa bài dở</button>' : '') + '</td></tr>';
+        SECS.map(s => '<td class="n">' + (g ? (s === 'p4' && R.qs.p4.length && g.pending ? '<span class="muted">chưa chấm</span>' : fmt(g.sec[s])) : '–') + '</td>').join('') + '<td class="n"><b class="score">' + (g ? fmt(g.total) : '–') + '</b></td><td class="small">' + (g ? fmtTime(r.sub.submitted) : '') + '</td><td class="small">' + cgCell(r.sub || r.prog) + '</td><td>' + (g ? '<button class="btn sm" data-a="res-detail" data-s="' + r.id + '">Chi tiết</button>' : r.prog ? '<button class="btn sm" data-a="res-reset" data-s="' + r.id + '">Xóa bài dở</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div></div><p class="small muted" style="margin-top:8px">Điểm tính theo đáp án hiện tại của đề, sửa đáp án thì điểm tự cập nhật.' + ' Bài mới của học sinh hiện sau khi nhấn "Làm mới".' + '</p>';
   return h;
 }
@@ -2038,7 +2100,8 @@ function ansText(sec, r, q) {
 function showDetail() {
   const R = A.res[pickExamId()], D = A.ui.det, row = rosterRows(R).find(r => r.id === D.stu); if (!row) return;
   const g = row.g, sub = row.sub;
-  let h = '<div class="head" style="margin-bottom:10px"><div><h3>' + esc(row.n) + ' · ' + esc(row.cname) + '</h3><p class="small muted">' + esc(R.ex.name) + ' · nộp ' + fmtTime(sub.submitted) + (sub.auto ? ' (hết giờ tự nộp)' : '') + '</p></div><button class="btn sm" data-a="modal-close">Đóng</button></div>';
+  let h = '<div class="head" style="margin-bottom:10px"><div><h3>' + esc(row.n) + ' · ' + esc(row.cname) + '</h3><p class="small muted">' + esc(R.ex.name) + ' · nộp ' + fmtTime(sub.submitted) + (sub.note ? ' (tự động nộp do rời khỏi màn hình quá số lần)' : sub.auto ? ' (hết giờ tự nộp)' : '') + '</p></div><button class="btn sm" data-a="modal-close">Đóng</button></div>';
+  { const i = cgInfo(sub); if (i.n || i.c || i.note) h += '<div class="banner warn" style="margin-bottom:12px"><b>Ghi nhận khi làm bài:</b> ' + esc(cgText(sub)) + (i.ev.length ? '<ul class="small" style="margin:6px 0 0;padding-left:20px">' + i.ev.map(x => '<li>' + fmtTime(x.t) + ': ' + (x.k === 'leave' ? 'rời khỏi màn hình làm bài' + (x.s != null ? ' (' + x.s + ' giây)' : '') : x.k === 'split' ? 'chia đôi màn hình hoặc thu nhỏ cửa sổ' : 'thử sao chép nội dung đề') + '</li>').join('') + '</ul>' : '') + '</div>'; }
   h += '<div class="tiles" style="margin-bottom:12px">' + SECS.map(s => '<div class="tile"><small>' + secLabel(s) + '</small><b>' + fmt(g.sec[s]) + '</b><span class="small muted"> / ' + fmt(g.max[s]) + '</span></div>').join('') + '<div class="tile"><small>Tổng</small><b class="score">' + fmt(g.total) + '</b><span class="small muted"> / ' + fmt(g.maxTotal) + '</span></div></div>';
   SECS.forEach(sec => {
     const arr = R.qs[sec] || []; if (!arr.length) return;
@@ -2064,9 +2127,9 @@ ACT['res-redo'] = el => ask('Xóa bài đã nộp của học sinh này để em
 /* ----- xuất Excel ----- */
 ACT['res-xlsx'] = async () => {
   const R = A.res[pickExamId()], rows = rosterRows(R), done = rows.filter(r => r.sub); if (!done.length) return toast('Chưa có bài nộp để xuất.', true);
-  const head = ['STT', 'Họ và tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Phần IV', 'Tổng điểm', 'Thang 10', 'Xếp loại', 'Giờ nộp'];
+  const head = ['STT', 'Họ và tên', 'Lớp', 'Phần I', 'Phần II', 'Phần III', 'Phần IV', 'Tổng điểm', 'Thang 10', 'Xếp loại', 'Giờ nộp', 'Số lần rời màn hình', 'Ghi chú'];
   const s1 = [['Bảng điểm: ' + R.ex.name + (R.ex.maDe ? ' (mã đề ' + R.ex.maDe + ')' : '')], head];
-  rows.forEach((r, i) => { const g = r.g; s1.push([i + 1, r.n, r.cname].concat(g ? SECS.map(s => Math.round(g.sec[s] * 1000) / 1000).concat([Math.round(g.total * 1000) / 1000, g.maxTotal ? Math.round(g.total / g.maxTotal * 1000) / 100 : 0, levelOf(g.maxTotal ? g.total / g.maxTotal * 10 : 0), fmtTime(r.sub.submitted)]) : ['', '', '', '', '', '', 'Chưa nộp', ''])); });
+  rows.forEach((r, i) => { const g = r.g; s1.push([i + 1, r.n, r.cname].concat(g ? SECS.map(s => Math.round(g.sec[s] * 1000) / 1000).concat([Math.round(g.total * 1000) / 1000, g.maxTotal ? Math.round(g.total / g.maxTotal * 1000) / 100 : 0, levelOf(g.maxTotal ? g.total / g.maxTotal * 10 : 0), fmtTime(r.sub.submitted), cgInfo(r.sub).n, cgText(r.sub)]) : ['', '', '', '', '', '', 'Chưa nộp', '', '', ''])); });
   const qh = ['STT', 'Họ và tên', 'Lớp'], keyRow = ['', 'Đáp án đúng', ''], maxRow = ['', 'Điểm tối đa', ''];
   SECS.forEach(sec => (R.qs[sec] || []).forEach((q, i) => { qh.push(SECT[sec].roman + '-' + (i + 1)); const t = ansText(sec, { key: R.keys[q.id] }, q); keyRow.push(sec === 'p4' ? '' : t[1]); const r0 = done[0] ? done[0].g.q[q.id] : null; maxRow.push(r0 ? Math.round(r0.max * 1000) / 1000 : ''); }));
   const s2 = [['Điểm từng câu: ' + R.ex.name], qh, keyRow, maxRow];
